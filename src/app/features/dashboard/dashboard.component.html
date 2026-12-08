@@ -1,0 +1,291 @@
+<div class="dashboard-page">
+  <div class="page-header">
+    <div>
+      <h1>Portfolio Overview</h1>
+      <p class="subtitle">
+        Dynamically calculated from {{ stats().totalProjects }} active project &amp; CR records
+        stored in local IndexedDB. Click any KPI tile to drill into the tracker.
+      </p>
+    </div>
+    <div class="header-actions">
+      <a mat-stroked-button routerLink="/tracker">
+        <mat-icon>table_rows</mat-icon>
+        Open Project Tracker
+      </a>
+      <a mat-flat-button color="primary" routerLink="/projects/new">
+        <mat-icon>add</mat-icon>
+        New Project / CR
+      </a>
+    </div>
+  </div>
+
+  <!-- 6 Core KPI Cards -->
+  <div class="kpi-grid">
+    <button type="button" class="kpi-card" (click)="drillDown({})">
+      <div class="kpi-top">
+        <span class="kpi-title">Total Projects</span>
+        <span class="kpi-icon tone-slate"><mat-icon>folder_copy</mat-icon></span>
+      </div>
+      <div class="kpi-number">{{ stats().totalProjects }}</div>
+      <div class="kpi-sub">{{ stats().totalManDays }} total man-days</div>
+    </button>
+
+    <button
+      type="button"
+      class="kpi-card"
+      (click)="drillDown({ projectStatus: 'In Progress' })"
+    >
+      <div class="kpi-top">
+        <span class="kpi-title">In Progress</span>
+        <span class="kpi-icon tone-blue"><mat-icon>autorenew</mat-icon></span>
+      </div>
+      <div class="kpi-number">{{ stats().inProgress }}</div>
+      <div class="kpi-sub">{{ stats().inProgressManDays }} MD active effort</div>
+    </button>
+
+    <button
+      type="button"
+      class="kpi-card"
+      (click)="drillDown({ projectStatus: 'Completed' })"
+    >
+      <div class="kpi-top">
+        <span class="kpi-title">Completed</span>
+        <span class="kpi-icon tone-green"><mat-icon>check_circle</mat-icon></span>
+      </div>
+      <div class="kpi-number">{{ stats().completed }}</div>
+      <div class="kpi-sub">{{ stats().completedManDays }} MD delivered</div>
+    </button>
+
+    <button type="button" class="kpi-card" (click)="drillDown({ projectStatus: 'On Hold' })">
+      <div class="kpi-top">
+        <span class="kpi-title">On Hold</span>
+        <span class="kpi-icon tone-orange"><mat-icon>pause_circle</mat-icon></span>
+      </div>
+      <div class="kpi-number">{{ stats().onHold }}</div>
+      <div class="kpi-sub">{{ stats().notStarted }} not started yet</div>
+    </button>
+
+    <button
+      type="button"
+      class="kpi-card"
+      (click)="drillDown({ sdStatus: 'PENDING_SIGNOFF' })"
+    >
+      <div class="kpi-top">
+        <span class="kpi-title">Pending SD Sign-Off</span>
+        <span class="kpi-icon tone-amber"><mat-icon>rate_review</mat-icon></span>
+      </div>
+      <div class="kpi-number">{{ stats().pendingSdSignOff }}</div>
+      <div class="kpi-sub">Awaiting SD prep or sign-off</div>
+    </button>
+
+    <button type="button" class="kpi-card" (click)="drillDown({ uatStatus: 'PENDING_UAT' })">
+      <div class="kpi-top">
+        <span class="kpi-title">Pending UAT</span>
+        <span class="kpi-icon tone-purple"><mat-icon>fact_check</mat-icon></span>
+      </div>
+      <div class="kpi-number">{{ stats().pendingUat }}</div>
+      <div class="kpi-sub">Pending, active, or rework UAT</div>
+    </button>
+  </div>
+
+  <!-- Document Coverage Bar -->
+  <div class="panel coverage-panel">
+    <div class="panel-header">
+      <h2>Document Attachment Readiness</h2>
+      <span class="panel-meta">Artifacts persisted in IndexedDB</span>
+    </div>
+    <div class="coverage-grid">
+      <div class="coverage-item">
+        <div class="coverage-head">
+          <span>BRD Documents</span>
+          <strong>
+            {{ stats().brdAttachedCount }} / {{ stats().totalProjects }}
+            ({{ docPct(stats().brdAttachedCount) }}%)
+          </strong>
+        </div>
+        <div class="bar-track">
+          <div class="bar-fill teal" [style.width.%]="docPct(stats().brdAttachedCount)"></div>
+        </div>
+      </div>
+
+      <div class="coverage-item">
+        <div class="coverage-head">
+          <span>Effort Breakdowns</span>
+          <strong>
+            {{ stats().manDaysDocAttachedCount }} / {{ stats().totalProjects }}
+            ({{ docPct(stats().manDaysDocAttachedCount) }}%)
+          </strong>
+        </div>
+        <div class="bar-track">
+          <div class="bar-fill amber" [style.width.%]="docPct(stats().manDaysDocAttachedCount)"></div>
+        </div>
+      </div>
+
+      <div class="coverage-item">
+        <div class="coverage-head">
+          <span>Purchase Orders</span>
+          <strong>
+            {{ stats().poAttachedCount }} / {{ stats().totalProjects }}
+            ({{ docPct(stats().poAttachedCount) }}%)
+          </strong>
+        </div>
+        <div class="bar-track">
+          <div class="bar-fill blue" [style.width.%]="docPct(stats().poAttachedCount)"></div>
+        </div>
+      </div>
+
+      <div class="coverage-item">
+        <div class="coverage-head">
+          <span>SD Documents</span>
+          <strong>
+            {{ stats().sdAttachedCount }} / {{ stats().totalProjects }}
+            ({{ docPct(stats().sdAttachedCount) }}%)
+          </strong>
+        </div>
+        <div class="bar-track">
+          <div class="bar-fill indigo" [style.width.%]="docPct(stats().sdAttachedCount)"></div>
+        </div>
+      </div>
+
+      <div class="coverage-item">
+        <div class="coverage-head">
+          <span>Test Cases</span>
+          <strong>
+            {{ stats().testCasesAttachedCount }} / {{ stats().totalProjects }}
+            ({{ docPct(stats().testCasesAttachedCount) }}%)
+          </strong>
+        </div>
+        <div class="bar-track">
+          <div
+            class="bar-fill green"
+            [style.width.%]="docPct(stats().testCasesAttachedCount)"
+          ></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Breakdown & Attention Required Grid -->
+  <div class="analytics-grid">
+    <div class="panel">
+      <div class="panel-header">
+        <h2>Status Distribution</h2>
+        <span class="panel-meta">Across delivery phases</span>
+      </div>
+
+      <div class="breakdown-columns">
+        <div class="breakdown-group">
+          <h3>Project Status</h3>
+          @for (row of projectBreakdown(); track row.label) {
+            <div class="dist-row">
+              <span class="dist-label">{{ row.label }}</span>
+              <div class="dist-bar-wrap">
+                <div
+                  class="dist-bar"
+                  [style.width.%]="row.pct"
+                  [style.background-color]="row.tone"
+                ></div>
+              </div>
+              <span class="dist-count">{{ row.count }}</span>
+            </div>
+          }
+        </div>
+
+        <div class="breakdown-group">
+          <h3>SD Status</h3>
+          @for (row of sdBreakdown(); track row.label) {
+            <div class="dist-row">
+              <span class="dist-label">{{ row.label }}</span>
+              <div class="dist-bar-wrap">
+                <div
+                  class="dist-bar"
+                  [style.width.%]="row.pct"
+                  [style.background-color]="row.tone"
+                ></div>
+              </div>
+              <span class="dist-count">{{ row.count }}</span>
+            </div>
+          }
+        </div>
+
+        <div class="breakdown-group">
+          <h3>Development Status</h3>
+          @for (row of devBreakdown(); track row.label) {
+            <div class="dist-row">
+              <span class="dist-label">{{ row.label }}</span>
+              <div class="dist-bar-wrap">
+                <div
+                  class="dist-bar"
+                  [style.width.%]="row.pct"
+                  [style.background-color]="row.tone"
+                ></div>
+              </div>
+              <span class="dist-count">{{ row.count }}</span>
+            </div>
+          }
+        </div>
+
+        <div class="breakdown-group">
+          <h3>UAT Status</h3>
+          @for (row of uatBreakdown(); track row.label) {
+            <div class="dist-row">
+              <span class="dist-label">{{ row.label }}</span>
+              <div class="dist-bar-wrap">
+                <div
+                  class="dist-bar"
+                  [style.width.%]="row.pct"
+                  [style.background-color]="row.tone"
+                ></div>
+              </div>
+              <span class="dist-count">{{ row.count }}</span>
+            </div>
+          }
+        </div>
+      </div>
+    </div>
+
+    <div class="panel">
+      <div class="panel-header">
+        <h2>Pending Action &amp; Sign-Off Queue</h2>
+        <span class="panel-meta">{{ attentionProjects().length }} items</span>
+      </div>
+
+      @if (attentionProjects().length === 0) {
+        <div class="empty-queue">
+          <mat-icon>verified</mat-icon>
+          <span>All active projects have PO, SD Sign-Off, and UAT cleared.</span>
+        </div>
+      } @else {
+        <div class="queue-table-wrap">
+          <table class="queue-table">
+            <thead>
+              <tr>
+                <th>Project / CR</th>
+                <th>Status</th>
+                <th>Pending Gate</th>
+                <th>MD</th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (item of attentionProjects(); track item.project.id) {
+                <tr>
+                  <td>
+                    <a class="proj-link" [routerLink]="['/projects', item.project.id]">
+                      <span class="proj-code">{{ item.project.code }}</span>
+                      <span class="proj-name">{{ item.project.name }}</span>
+                    </a>
+                  </td>
+                  <td>
+                    <app-status-badge [status]="item.project.projectStatus" />
+                  </td>
+                  <td class="reason-cell">{{ item.reason }}</td>
+                  <td class="md-cell">{{ item.project.manDays ?? '—' }}</td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      }
+    </div>
+  </div>
+</div>

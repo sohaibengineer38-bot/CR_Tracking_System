@@ -1,0 +1,259 @@
+<div class="form-page">
+  <div class="form-header">
+    <div class="header-left">
+      <a mat-icon-button routerLink="/tracker" aria-label="Back to tracker">
+        <mat-icon>arrow_back</mat-icon>
+      </a>
+      <div>
+        <h1>{{ isEditMode() ? 'Edit Project / CR' : 'Create New Project / CR' }}</h1>
+        <p class="subtitle">
+          {{
+            isEditMode()
+              ? 'Update project parameters, statuses, and multi-version document attachments.'
+              : 'Add a new project or change request record. All fields and file versions persist in IndexedDB.'
+          }}
+        </p>
+      </div>
+    </div>
+  </div>
+
+  @if (notFound()) {
+    <div class="form-card not-found">
+      <mat-icon>search_off</mat-icon>
+      <h2>Project record not found</h2>
+      <p>The project you are trying to edit may have been deleted.</p>
+      <a mat-flat-button color="primary" routerLink="/tracker">Return to Project Tracker</a>
+    </div>
+  } @else {
+    <form [formGroup]="form" (ngSubmit)="onSubmit()" class="form-card">
+      <!-- Section 1: Project Info -->
+      <section class="form-section">
+        <h2 class="section-title">Project Identification &amp; Effort</h2>
+
+        <div class="grid-4">
+          <mat-form-field appearance="outline">
+            <mat-label>CR / Project Code</mat-label>
+            <input matInput formControlName="code" placeholder="e.g. CR-2026-013" />
+            @if (form.controls.code.touched && form.controls.code.hasError('required')) {
+              <mat-error>Code is required</mat-error>
+            }
+          </mat-form-field>
+
+          <mat-form-field appearance="outline" class="span-2">
+            <mat-label>Project Name</mat-label>
+            <input
+              matInput
+              formControlName="name"
+              placeholder="e.g. Payment Gateway Webhook Retry Engine"
+            />
+            @if (form.controls.name.touched && form.controls.name.hasError('required')) {
+              <mat-error>Project name is required</mat-error>
+            } @else if (form.controls.name.touched && form.controls.name.hasError('minlength')) {
+              <mat-error>Enter at least 3 characters</mat-error>
+            }
+          </mat-form-field>
+
+          <mat-form-field appearance="outline">
+            <mat-label>Man-Days (Effort)</mat-label>
+            <input
+              matInput
+              type="number"
+              min="0"
+              step="0.5"
+              formControlName="manDays"
+              placeholder="e.g. 25"
+            />
+            <span matTextSuffix>MD</span>
+            @if (form.controls.manDays.hasError('min')) {
+              <mat-error>Cannot be negative</mat-error>
+            }
+          </mat-form-field>
+        </div>
+      </section>
+
+      <!-- Section 2: Lifecycle Statuses -->
+      <section class="form-section">
+        <h2 class="section-title">Delivery Statuses &amp; Schedule</h2>
+
+        <div class="grid-4">
+          <mat-form-field appearance="outline">
+            <mat-label>Project Status</mat-label>
+            <mat-select formControlName="projectStatus">
+              @for (opt of projectStatusOptions; track opt) {
+                <mat-option [value]="opt">{{ opt }}</mat-option>
+              }
+            </mat-select>
+          </mat-form-field>
+
+          <mat-form-field appearance="outline">
+            <mat-label>SD Status</mat-label>
+            <mat-select formControlName="sdStatus">
+              @for (opt of sdStatusOptions; track opt) {
+                <mat-option [value]="opt">{{ opt }}</mat-option>
+              }
+            </mat-select>
+          </mat-form-field>
+
+          <mat-form-field appearance="outline">
+            <mat-label>Dev Kick-Off Date</mat-label>
+            <input matInput [matDatepicker]="kickOffPicker" formControlName="devKickOffDate" />
+            <mat-datepicker-toggle matIconSuffix [for]="kickOffPicker"></mat-datepicker-toggle>
+            @if (form.controls.devKickOffDate.value) {
+              <button
+                mat-icon-button
+                matSuffix
+                type="button"
+                aria-label="Clear date"
+                (click)="clearKickOffDate()"
+              >
+                <mat-icon>close</mat-icon>
+              </button>
+            }
+            <mat-datepicker #kickOffPicker></mat-datepicker>
+          </mat-form-field>
+
+          <mat-form-field appearance="outline">
+            <mat-label>Development Status</mat-label>
+            <mat-select formControlName="developmentStatus">
+              @for (opt of devStatusOptions; track opt) {
+                <mat-option [value]="opt">{{ opt }}</mat-option>
+              }
+            </mat-select>
+          </mat-form-field>
+
+          <mat-form-field appearance="outline">
+            <mat-label>UAT Status</mat-label>
+            <mat-select formControlName="uatStatus">
+              @for (opt of uatStatusOptions; track opt) {
+                <mat-option [value]="opt">{{ opt }}</mat-option>
+              }
+            </mat-select>
+          </mat-form-field>
+
+          <mat-form-field appearance="outline" class="span-3">
+            <mat-label>Remarks / Delivery Notes</mat-label>
+            <textarea
+              matInput
+              rows="2"
+              formControlName="remarks"
+              placeholder="Current blockers, stakeholder feedback, release target, or dependencies..."
+            ></textarea>
+          </mat-form-field>
+        </div>
+      </section>
+
+      <!-- Section 3: Multi-Version Documents -->
+      <section class="form-section">
+        <div class="section-header-row">
+          <h2 class="section-title">Document Attachments (Multi-Version Supported)</h2>
+          <span class="hint">
+            Attach multiple files or versions per field (PDF, DOCX, XLSX, CSV, TXT, Images) &middot;
+            Stored in IndexedDB
+          </span>
+        </div>
+
+        <div class="docs-grid">
+          @for (cat of categories; track cat) {
+            <div
+              class="doc-slot"
+              (dragover)="onDragOver($event)"
+              (drop)="onFilesDropped(cat, $event)"
+            >
+              <input
+                #fileInput
+                type="file"
+                multiple
+                hidden
+                [accept]="acceptedTypes"
+                (change)="onFilesSelected(cat, $event)"
+              />
+
+              <div class="slot-header">
+                <span class="slot-title">{{ categoryLabels[cat] }}</span>
+                @if (getSlotFiles(cat).length > 0) {
+                  <span class="slot-pill">
+                    {{ getSlotFiles(cat).length }} file{{ getSlotFiles(cat).length === 1 ? '' : 's' }}
+                  </span>
+                } @else {
+                  <span class="slot-pill empty">None</span>
+                }
+              </div>
+
+              @if (getSlotFiles(cat).length > 0) {
+                <div class="file-list">
+                  @for (item of getSlotFiles(cat); track item.key; let idx = $index) {
+                    <div class="attached-row">
+                      <div class="attached-meta">
+                        <mat-icon>description</mat-icon>
+                        <div class="attached-text">
+                          <div class="attached-name" [title]="item.fileName">
+                            {{ item.fileName }}
+                          </div>
+                          <div class="attached-size">
+                            {{ formatSize(item.size) }}
+                            @if (item.isStaged) {
+                              &middot; <span class="staged-label">Pending Save</span>
+                            } @else if (idx === 0 && getSlotFiles(cat).length > 1) {
+                              &middot; <span class="latest-label">Latest</span>
+                            }
+                          </div>
+                        </div>
+                      </div>
+                      <div class="row-mini-actions">
+                        <button
+                          type="button"
+                          class="mini-btn"
+                          matTooltip="Preview"
+                          (click)="previewSlotFile(cat, item)"
+                        >
+                          <mat-icon>visibility</mat-icon>
+                        </button>
+                        <button
+                          type="button"
+                          class="mini-btn"
+                          matTooltip="Download"
+                          (click)="downloadSlotFile(cat, item)"
+                        >
+                          <mat-icon>download</mat-icon>
+                        </button>
+                        <button
+                          type="button"
+                          class="mini-btn danger"
+                          matTooltip="Remove"
+                          (click)="removeFileFromSlot(cat, item)"
+                        >
+                          <mat-icon>delete_outline</mat-icon>
+                        </button>
+                      </div>
+                    </div>
+                  }
+                </div>
+              }
+
+              <button type="button" class="dropzone-btn" (click)="fileInput.click()">
+                <mat-icon>cloud_upload</mat-icon>
+                <span class="drop-main">
+                  {{
+                    getSlotFiles(cat).length > 0
+                      ? 'Add another file / version'
+                      : 'Click or drag & drop files'
+                  }}
+                </span>
+                <span class="drop-sub">Multiple files supported</span>
+              </button>
+            </div>
+          }
+        </div>
+      </section>
+
+      <!-- Form Actions -->
+      <div class="form-footer">
+        <a mat-stroked-button routerLink="/tracker">Cancel</a>
+        <button mat-flat-button color="primary" type="submit" [disabled]="saving()">
+          <mat-icon>{{ isEditMode() ? 'save' : 'add_task' }}</mat-icon>
+          {{ saving() ? 'Saving...' : isEditMode() ? 'Save Changes' : 'Create Project' }}
+        </button>
+      </div>
+    </form>
+  }
+</div>

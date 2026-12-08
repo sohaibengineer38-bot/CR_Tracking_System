@@ -1,0 +1,204 @@
+<div class="details-page">
+  @if (project(); as p) {
+    <div class="details-header">
+      <div class="header-left">
+        <a mat-icon-button routerLink="/tracker" aria-label="Back to tracker">
+          <mat-icon>arrow_back</mat-icon>
+        </a>
+        <div>
+          <div class="title-line">
+            <span class="code-badge">{{ p.code }}</span>
+            <h1>{{ p.name }}</h1>
+            <app-status-badge [status]="p.projectStatus" />
+          </div>
+          <div class="meta-line">
+            Created {{ p.createdAt | date: 'dd MMM yyyy, HH:mm' }} &middot; Last updated
+            {{ p.updatedAt | date: 'dd MMM yyyy, HH:mm' }}
+          </div>
+        </div>
+      </div>
+
+      <div class="header-actions">
+        <a mat-stroked-button [routerLink]="['/projects', p.id, 'edit']">
+          <mat-icon>edit</mat-icon>
+          Edit Project
+        </a>
+        <button mat-stroked-button class="delete-btn" (click)="deleteProject(p)">
+          <mat-icon>delete_outline</mat-icon>
+          Delete
+        </button>
+      </div>
+    </div>
+
+    <!-- Delivery Lifecycle Progress -->
+    <div class="milestone-card">
+      @for (step of milestones(); track step.label; let i = $index) {
+        <div class="milestone-step" [class.done]="step.done" [class.active]="step.active">
+          <div class="step-dot">
+            @if (step.done) {
+              <mat-icon>check</mat-icon>
+            } @else {
+              <span>{{ i + 1 }}</span>
+            }
+          </div>
+          <div class="step-text">
+            <div class="step-label">{{ step.label }}</div>
+            <div class="step-detail">{{ step.detail }}</div>
+          </div>
+        </div>
+      }
+    </div>
+
+    <div class="details-grid">
+      <!-- Left: Structured Tracking Info -->
+      <div class="panel">
+        <h2 class="panel-title">Tracking Parameters</h2>
+
+        <div class="info-grid">
+          <div class="info-item">
+            <span class="info-label">Project Status</span>
+            <app-status-badge [status]="p.projectStatus" />
+          </div>
+          <div class="info-item">
+            <span class="info-label">Estimated Effort</span>
+            <span class="info-value">
+              {{ p.manDays !== null ? p.manDays + ' Man-Days' : 'Not Estimated' }}
+            </span>
+          </div>
+          <div class="info-item">
+            <span class="info-label">SD Status</span>
+            <app-status-badge [status]="p.sdStatus" />
+          </div>
+          <div class="info-item">
+            <span class="info-label">Dev Kick-Off Date</span>
+            <span class="info-value">
+              {{ p.devKickOffDate ? (p.devKickOffDate | date: 'dd MMM yyyy') : 'Not Scheduled' }}
+            </span>
+          </div>
+          <div class="info-item">
+            <span class="info-label">Development Status</span>
+            <app-status-badge [status]="p.developmentStatus" />
+          </div>
+          <div class="info-item">
+            <span class="info-label">UAT Status</span>
+            <app-status-badge [status]="p.uatStatus" />
+          </div>
+        </div>
+
+        <div class="remarks-block">
+          <span class="info-label">Remarks &amp; Delivery Notes</span>
+          <p class="remarks-content">
+            {{
+              p.remarks ||
+                'No remarks recorded yet. Edit this record or update inline in the tracker.'
+            }}
+          </p>
+        </div>
+      </div>
+
+      <!-- Right: Multi-Version Attachments -->
+      <div class="panel">
+        <h2 class="panel-title">Attached Documents &amp; Versions</h2>
+
+        <div class="docs-list">
+          @for (cat of categories; track cat) {
+            <div class="doc-row">
+              <input
+                #fileInput
+                type="file"
+                multiple
+                hidden
+                [accept]="acceptedTypes"
+                (change)="onUploadDocs(p, cat, $event)"
+              />
+
+              <div class="doc-row-head">
+                <div class="head-left">
+                  <span class="doc-cat">{{ categoryLabels[cat] }}</span>
+                  @if (getDocs(p, cat).length > 0) {
+                    <span class="doc-status ok">
+                      {{ getDocs(p, cat).length }} file{{
+                        getDocs(p, cat).length === 1 ? '' : 's'
+                      }}
+                    </span>
+                  } @else {
+                    <span class="doc-status missing">Missing</span>
+                  }
+                </div>
+
+                <button
+                  mat-stroked-button
+                  class="add-ver-btn"
+                  type="button"
+                  (click)="fileInput.click()"
+                >
+                  <mat-icon>add</mat-icon>
+                  Add File(s)
+                </button>
+              </div>
+
+              @if (getDocs(p, cat).length > 0) {
+                <div class="version-items">
+                  @for (doc of getDocs(p, cat); track doc.id; let idx = $index) {
+                    <div class="doc-file-info">
+                      <mat-icon class="file-ic">description</mat-icon>
+                      <div class="doc-file-meta">
+                        <div class="doc-filename">
+                          <span>{{ doc.fileName }}</span>
+                          @if (idx === 0 && getDocs(p, cat).length > 1) {
+                            <span class="latest-pill">Latest</span>
+                          }
+                        </div>
+                        <div class="doc-sub">
+                          {{ formatSize(doc.size) }} &middot; Uploaded
+                          {{ doc.uploadedAt | date: 'dd MMM yyyy, HH:mm' }}
+                        </div>
+                      </div>
+                      <div class="doc-inline-actions">
+                        <button
+                          type="button"
+                          class="mini-action"
+                          matTooltip="Preview"
+                          (click)="previewDoc(p, cat, doc)"
+                        >
+                          <mat-icon>visibility</mat-icon>
+                        </button>
+                        <button
+                          type="button"
+                          class="mini-action"
+                          matTooltip="Download"
+                          (click)="downloadDoc(doc)"
+                        >
+                          <mat-icon>download</mat-icon>
+                        </button>
+                        <button
+                          type="button"
+                          class="mini-action danger"
+                          matTooltip="Remove"
+                          (click)="removeDoc(p, cat, doc)"
+                        >
+                          <mat-icon>delete_outline</mat-icon>
+                        </button>
+                      </div>
+                    </div>
+                  }
+                </div>
+              } @else {
+                <div class="doc-empty">
+                  <span>No {{ categoryLabels[cat].toLowerCase() }} attached yet.</span>
+                </div>
+              }
+            </div>
+          }
+        </div>
+      </div>
+    </div>
+  } @else {
+    <div class="panel not-found">
+      <mat-icon>search_off</mat-icon>
+      <h2>Project not found</h2>
+      <p>This project record does not exist in local IndexedDB storage.</p>
+      <a mat-flat-button color="primary" routerLink="/tracker">Back to Project Tracker</a>
+    </div>
+  }
+</div>
