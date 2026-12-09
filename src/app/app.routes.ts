@@ -8,7 +8,7 @@ export const routes: Routes = [
   },
   {
     path: 'tracker',
-    title: 'Project Tracker | CR Management',
+    title: 'CR Tracker | Project & CR Management',
     loadComponent: () =>
       import('./features/tracker/project-tracker.component').then(
         (m) => m.ProjectTrackerComponent
@@ -16,29 +16,43 @@ export const routes: Routes = [
   },
   {
     path: 'dashboard',
-    title: 'Dashboard | CR Management',
+    title: 'Dashboard | Project & CR Management',
     loadComponent: () =>
       import('./features/dashboard/dashboard.component').then((m) => m.DashboardComponent),
   },
   {
-    path: 'projects/new',
-    title: 'Create Project | CR Management',
+    path: 'crs/new',
+    title: 'Create CR | Project & CR Management',
     loadComponent: () =>
       import('./features/project-form/project-form.component').then((m) => m.ProjectFormComponent),
   },
   {
-    path: 'projects/:id/edit',
-    title: 'Edit Project | CR Management',
+    path: 'crs/:id/edit',
+    title: 'Edit CR | Project & CR Management',
     loadComponent: () =>
       import('./features/project-form/project-form.component').then((m) => m.ProjectFormComponent),
   },
   {
-    path: 'projects/:id',
-    title: 'Project Details | CR Management',
+    path: 'crs/:id',
+    title: 'CR Details | Project & CR Management',
     loadComponent: () =>
       import('./features/project-details/project-details.component').then(
         (m) => m.ProjectDetailsComponent
       ),
+  },
+  // Backwards-compatible aliases
+  {
+    path: 'projects/new',
+    redirectTo: 'crs/new',
+    pathMatch: 'full',
+  },
+  {
+    path: 'projects/:id/edit',
+    redirectTo: 'crs/:id/edit',
+  },
+  {
+    path: 'projects/:id',
+    redirectTo: 'crs/:id',
   },
   {
     path: '**',

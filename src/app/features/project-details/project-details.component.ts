@@ -11,10 +11,10 @@ import { MatTooltipModule } from '@angular/material/tooltip';
 import {
   ACCEPTED_DOCUMENT_TYPES,
   ALL_DOCUMENT_CATEGORIES,
+  ChangeRequestRecord,
   DOCUMENT_CATEGORY_LABELS,
   DocumentAttachmentMeta,
   DocumentCategory,
-  ProjectRecord,
   formatFileSize,
 } from '../../core/models/project.model';
 import { ProjectStoreService } from '../../core/services/project-store.service';
@@ -54,7 +54,7 @@ interface MilestoneStep {
 export class ProjectDetailsComponent {
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
-  private readonly store = inject(ProjectStoreService);
+  protected readonly store = inject(ProjectStoreService);
   private readonly dialog = inject(MatDialog);
   private readonly snackBar = inject(MatSnackBar);
 
@@ -63,81 +63,91 @@ export class ProjectDetailsComponent {
   protected readonly acceptedTypes = ACCEPTED_DOCUMENT_TYPES;
   protected readonly formatSize = formatFileSize;
 
-  private readonly projectId = toSignal(
+  private readonly crId = toSignal(
     this.route.paramMap.pipe(map((params) => params.get('id') ?? '')),
     { initialValue: '' }
   );
 
-  protected readonly project = computed<ProjectRecord | undefined>(() =>
-    this.store.projects().find((p) => p.id === this.projectId())
+  protected readonly cr = computed<ChangeRequestRecord | undefined>(() =>
+    this.store.crs().find((c) => c.id === this.crId())
   );
 
-  protected readonly milestones = computed<MilestoneStep[]>(() => {
-    const p = this.project();
-    if (!p) return [];
+  protected readonly projectName = computed<string>(() => {
+    const item = this.cr();
+    return item ? this.store.getProjectName(item.projectId) : '';
+  });
 
-    const brdDone = p.brdDocument.length > 0;
-    const poDone = p.purchaseOrder.length > 0;
-    const sdDone = p.sdStatus === 'Signed Off' || p.sdStatus === 'N/A';
-    const devStarted = Boolean(p.devKickOffDate) || p.developmentStatus !== 'Not Started';
-    const devDone = p.developmentStatus === 'Completed';
-    const uatDone = p.uatStatus === 'Signed Off' || p.uatStatus === 'Passed';
+  protected readonly milestones = computed<MilestoneStep[]>(() => {
+    const c = this.cr();
+    if (!c) return [];
+
+    const brdDone = c.brdDocument.length > 0;
+    const poDone = c.purchaseOrder.length > 0;
+    const sdDone = c.sdStatus === 'Signed Off' || c.sdStatus === 'N/A';
+    const devStarted = Boolean(c.devKickOffDate) || c.developmentStatus !== 'Not Started';
+    const devDone = c.developmentStatus === 'Completed';
+    const uatDone = c.uatStatus === 'Signed Off' || c.uatStatus === 'Passed';
 
     return [
       {
         label: 'BRD',
         done: brdDone,
         active: !brdDone,
-        detail: brdDone ? `${p.brdDocument.length} file(s)` : 'Pending BRD',
+        detail: brdDone ? `${c.brdDocument.length} file(s)` : 'Pending BRD',
       },
       {
         label: 'Purchase Order',
         done: poDone,
         active: brdDone && !poDone,
-        detail: poDone ? `${p.purchaseOrder.length} file(s)` : 'Awaiting PO',
+        detail: poDone ? `${c.purchaseOrder.length} file(s)` : 'Awaiting PO',
       },
       {
         label: 'SD Sign-Off',
         done: sdDone,
         active: poDone && !sdDone,
-        detail: p.sdStatus,
+        detail: c.sdStatus,
       },
       {
         label: 'Dev Kick-Off',
         done: devStarted,
         active: sdDone && !devStarted,
-        detail: p.devKickOffDate ?? 'Not Scheduled',
+        detail: c.devKickOffDate ?? 'Not Scheduled',
       },
       {
         label: 'Development',
         done: devDone,
         active: devStarted && !devDone,
-        detail: p.developmentStatus,
+        detail: c.developmentStatus,
       },
       {
         label: 'UAT Sign-Off',
         done: uatDone,
         active: devDone && !uatDone,
-        detail: p.uatStatus,
+        detail: c.uatStatus,
       },
     ];
   });
 
-  protected getDocs(project: ProjectRecord, category: DocumentCategory): DocumentAttachmentMeta[] {
-    return project[category];
+  protected openParentProjectTab(projectId: string): void {
+    this.store.setActiveProjectTab(projectId);
+    this.router.navigate(['/tracker']);
+  }
+
+  protected getDocs(cr: ChangeRequestRecord, category: DocumentCategory): DocumentAttachmentMeta[] {
+    return cr[category];
   }
 
   protected previewDoc(
-    project: ProjectRecord,
+    cr: ChangeRequestRecord,
     category: DocumentCategory,
     doc: DocumentAttachmentMeta
   ): void {
     this.dialog.open(DocumentPreviewDialogComponent, {
       data: {
         meta: doc,
-        allVersions: project[category],
-        projectName: `${project.code} — ${project.name}`,
-        projectId: project.id,
+        allVersions: cr[category],
+        crName: `${this.projectName()} / ${cr.code} — ${cr.name}`,
+        crId: cr.id,
         allowAddVersion: true,
       } satisfies DocumentPreviewDialogData,
       panelClass: 'enterprise-dialog',
@@ -150,7 +160,7 @@ export class ProjectDetailsComponent {
   }
 
   protected async onUploadDocs(
-    project: ProjectRecord,
+    cr: ChangeRequestRecord,
     category: DocumentCategory,
     event: Event
   ): Promise<void> {
@@ -159,7 +169,7 @@ export class ProjectDetailsComponent {
     input.value = '';
     if (files.length === 0) return;
 
-    await this.store.uploadDocuments(project.id, category, files);
+    await this.store.uploadDocuments(cr.id, category, files);
     const label = DOCUMENT_CATEGORY_LABELS[category];
     this.notify(
       files.length === 1
@@ -169,7 +179,7 @@ export class ProjectDetailsComponent {
   }
 
   protected removeDoc(
-    project: ProjectRecord,
+    cr: ChangeRequestRecord,
     category: DocumentCategory,
     doc: DocumentAttachmentMeta
   ): void {
@@ -177,7 +187,7 @@ export class ProjectDetailsComponent {
     const ref = this.dialog.open(ConfirmDialogComponent, {
       data: {
         title: `Remove ${label} File`,
-        message: `Remove "${doc.fileName}" from ${project.code}?`,
+        message: `Remove "${doc.fileName}" from ${cr.code}?`,
         confirmLabel: 'Remove',
         destructive: true,
       } satisfies ConfirmDialogData,
@@ -186,18 +196,18 @@ export class ProjectDetailsComponent {
 
     ref.afterClosed().subscribe(async (confirmed: boolean) => {
       if (confirmed) {
-        await this.store.removeDocument(project.id, category, doc.id);
+        await this.store.removeDocument(cr.id, category, doc.id);
         this.notify(`Removed ${doc.fileName}`);
       }
     });
   }
 
-  protected deleteProject(project: ProjectRecord): void {
+  protected deleteCr(cr: ChangeRequestRecord): void {
     const ref = this.dialog.open(ConfirmDialogComponent, {
       data: {
-        title: 'Delete Project / CR',
-        message: `Permanently delete "${project.code} — ${project.name}" and all local attachments?`,
-        confirmLabel: 'Delete',
+        title: 'Delete Change Request',
+        message: `Permanently delete "${cr.code} — ${cr.name}" and all local attachments?`,
+        confirmLabel: 'Delete CR',
         destructive: true,
       } satisfies ConfirmDialogData,
       panelClass: 'enterprise-dialog',
@@ -205,8 +215,8 @@ export class ProjectDetailsComponent {
 
     ref.afterClosed().subscribe(async (confirmed: boolean) => {
       if (confirmed) {
-        await this.store.deleteProject(project.id);
-        this.notify(`Deleted ${project.code}`);
+        await this.store.deleteCr(cr.id);
+        this.notify(`Deleted ${cr.code}`);
         this.router.navigate(['/tracker']);
       }
     });

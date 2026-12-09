@@ -4,9 +4,9 @@ import { Router, RouterLink } from '@angular/router';
 import { MatButtonModule } from '@angular/material/button';
 import { MatIconModule } from '@angular/material/icon';
 import {
+  CR_STATUS_OPTIONS,
+  ChangeRequestRecord,
   DEVELOPMENT_STATUS_OPTIONS,
-  PROJECT_STATUS_OPTIONS,
-  ProjectRecord,
   SD_STATUS_OPTIONS,
   TrackerFilterPreset,
   UAT_STATUS_OPTIONS,
@@ -35,10 +35,11 @@ export class DashboardComponent {
   private readonly router = inject(Router);
 
   protected readonly stats = this.store.dashboardStats;
+  protected readonly projectSummaries = this.store.projectSummaries;
 
-  protected readonly projectBreakdown = computed<BreakdownRow[]>(() => {
-    const projects = this.store.projects();
-    const total = projects.length || 1;
+  protected readonly crBreakdown = computed<BreakdownRow[]>(() => {
+    const crs = this.store.crs();
+    const total = crs.length || 1;
     const tones: Record<string, string> = {
       'In Progress': '#2563eb',
       Completed: '#10b981',
@@ -46,15 +47,15 @@ export class DashboardComponent {
       'On Hold': '#ea580c',
       Cancelled: '#dc2626',
     };
-    return PROJECT_STATUS_OPTIONS.map((status) => {
-      const count = projects.filter((p) => p.projectStatus === status).length;
+    return CR_STATUS_OPTIONS.map((status) => {
+      const count = crs.filter((c) => c.crStatus === status).length;
       return { label: status, count, pct: Math.round((count / total) * 100), tone: tones[status] };
     });
   });
 
   protected readonly sdBreakdown = computed<BreakdownRow[]>(() => {
-    const projects = this.store.projects();
-    const total = projects.length || 1;
+    const crs = this.store.crs();
+    const total = crs.length || 1;
     const tones: Record<string, string> = {
       'Signed Off': '#10b981',
       'In Review': '#d97706',
@@ -63,14 +64,14 @@ export class DashboardComponent {
       'N/A': '#cbd5e1',
     };
     return SD_STATUS_OPTIONS.map((status) => {
-      const count = projects.filter((p) => p.sdStatus === status).length;
+      const count = crs.filter((c) => c.sdStatus === status).length;
       return { label: status, count, pct: Math.round((count / total) * 100), tone: tones[status] };
     });
   });
 
   protected readonly devBreakdown = computed<BreakdownRow[]>(() => {
-    const projects = this.store.projects();
-    const total = projects.length || 1;
+    const crs = this.store.crs();
+    const total = crs.length || 1;
     const tones: Record<string, string> = {
       Completed: '#10b981',
       'Code Review': '#7c3aed',
@@ -80,14 +81,14 @@ export class DashboardComponent {
       Blocked: '#dc2626',
     };
     return DEVELOPMENT_STATUS_OPTIONS.map((status) => {
-      const count = projects.filter((p) => p.developmentStatus === status).length;
+      const count = crs.filter((c) => c.developmentStatus === status).length;
       return { label: status, count, pct: Math.round((count / total) * 100), tone: tones[status] };
     });
   });
 
   protected readonly uatBreakdown = computed<BreakdownRow[]>(() => {
-    const projects = this.store.projects();
-    const total = projects.length || 1;
+    const crs = this.store.crs();
+    const total = crs.length || 1;
     const tones: Record<string, string> = {
       'Signed Off': '#10b981',
       Passed: '#16a34a',
@@ -97,44 +98,53 @@ export class DashboardComponent {
       'Not Started': '#94a3b8',
     };
     return UAT_STATUS_OPTIONS.map((status) => {
-      const count = projects.filter((p) => p.uatStatus === status).length;
+      const count = crs.filter((c) => c.uatStatus === status).length;
       return { label: status, count, pct: Math.round((count / total) * 100), tone: tones[status] };
     });
   });
 
-  protected readonly attentionProjects = computed<
-    Array<{ project: ProjectRecord; reason: string }>
+  protected readonly attentionCrs = computed<
+    Array<{ cr: ChangeRequestRecord; projectName: string; reason: string }>
   >(() => {
     return this.store
-      .projects()
+      .crs()
       .filter(
-        (p) =>
-          p.projectStatus !== 'Completed' &&
-          p.projectStatus !== 'Cancelled' &&
-          (isPendingSdSignOff(p) ||
-            isPendingUat(p) ||
-            p.purchaseOrder.length === 0 ||
-            p.projectStatus === 'On Hold')
+        (c) =>
+          c.crStatus !== 'Completed' &&
+          c.crStatus !== 'Cancelled' &&
+          (isPendingSdSignOff(c) ||
+            isPendingUat(c) ||
+            c.purchaseOrder.length === 0 ||
+            c.crStatus === 'On Hold')
       )
-      .map((project) => {
+      .map((cr) => {
         const reasons: string[] = [];
-        if (project.brdDocument.length === 0) reasons.push('Missing BRD');
-        if (project.purchaseOrder.length === 0) reasons.push('Awaiting PO');
-        if (isPendingSdSignOff(project)) reasons.push(`SD: ${project.sdStatus}`);
-        if (isPendingUat(project)) reasons.push(`UAT: ${project.uatStatus}`);
-        if (project.projectStatus === 'On Hold') reasons.push('On Hold');
-        return { project, reason: reasons.join(' · ') };
+        if (cr.brdDocument.length === 0) reasons.push('Missing BRD');
+        if (cr.purchaseOrder.length === 0) reasons.push('Awaiting PO');
+        if (isPendingSdSignOff(cr)) reasons.push(`SD: ${cr.sdStatus}`);
+        if (isPendingUat(cr)) reasons.push(`UAT: ${cr.uatStatus}`);
+        if (cr.crStatus === 'On Hold') reasons.push('On Hold');
+        return {
+          cr,
+          projectName: this.store.getProjectName(cr.projectId),
+          reason: reasons.join(' · '),
+        };
       });
   });
 
   protected docPct(count: number): number {
-    const total = this.stats().totalProjects;
+    const total = this.stats().totalCrs;
     if (!total) return 0;
     return Math.round((count / total) * 100);
   }
 
   protected drillDown(preset: TrackerFilterPreset): void {
-    this.store.setPendingFilterPreset(preset);
+    this.store.setPendingFilterPreset({ projectId: 'ALL', ...preset });
+    this.router.navigate(['/tracker']);
+  }
+
+  protected openProjectTab(projectId: string): void {
+    this.store.setPendingFilterPreset({ projectId });
     this.router.navigate(['/tracker']);
   }
 }

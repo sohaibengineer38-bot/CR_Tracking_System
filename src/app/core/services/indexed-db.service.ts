@@ -1,9 +1,14 @@
 import { Injectable } from '@angular/core';
-import { ProjectRecord, StoredDocumentRecord } from '../models/project.model';
+import {
+  ChangeRequestRecord,
+  ProjectBucket,
+  StoredDocumentRecord,
+} from '../models/project.model';
 
 const DB_NAME = 'cr_tracking_prototype_db';
-const DB_VERSION = 1;
-const STORE_PROJECTS = 'projects';
+const DB_VERSION = 2;
+const STORE_PROJECT_BUCKETS = 'project_buckets';
+const STORE_CRS = 'projects'; // Kept store name for smooth migration of existing local data
 const STORE_DOCUMENTS = 'documents';
 const STORE_META = 'meta';
 
@@ -26,12 +31,23 @@ export class IndexedDbService {
 
       request.onupgradeneeded = () => {
         const db = request.result;
-        if (!db.objectStoreNames.contains(STORE_PROJECTS)) {
-          db.createObjectStore(STORE_PROJECTS, { keyPath: 'id' });
+        if (!db.objectStoreNames.contains(STORE_PROJECT_BUCKETS)) {
+          db.createObjectStore(STORE_PROJECT_BUCKETS, { keyPath: 'id' });
+        }
+        if (!db.objectStoreNames.contains(STORE_CRS)) {
+          db.createObjectStore(STORE_CRS, { keyPath: 'id' });
         }
         if (!db.objectStoreNames.contains(STORE_DOCUMENTS)) {
           const docStore = db.createObjectStore(STORE_DOCUMENTS, { keyPath: 'id' });
-          docStore.createIndex('by_project', 'projectId', { unique: false });
+          docStore.createIndex('by_cr', 'crId', { unique: false });
+        } else {
+          const tx = request.transaction;
+          if (tx) {
+            const docStore = tx.objectStore(STORE_DOCUMENTS);
+            if (!docStore.indexNames.contains('by_cr')) {
+              docStore.createIndex('by_cr', 'crId', { unique: false });
+            }
+          }
         }
         if (!db.objectStoreNames.contains(STORE_META)) {
           db.createObjectStore(STORE_META, { keyPath: 'key' });
@@ -45,52 +61,128 @@ export class IndexedDbService {
     return this.dbPromise;
   }
 
-  async getAllProjects(): Promise<ProjectRecord[]> {
+  // --- Project Buckets ---
+
+  async getAllProjectBuckets(): Promise<ProjectBucket[]> {
     const db = await this.openDb();
     return new Promise((resolve, reject) => {
-      const tx = db.transaction(STORE_PROJECTS, 'readonly');
-      const req = tx.objectStore(STORE_PROJECTS).getAll();
-      req.onsuccess = () => resolve((req.result as ProjectRecord[]) ?? []);
+      const tx = db.transaction(STORE_PROJECT_BUCKETS, 'readonly');
+      const req = tx.objectStore(STORE_PROJECT_BUCKETS).getAll();
+      req.onsuccess = () => resolve((req.result as ProjectBucket[]) ?? []);
       req.onerror = () => reject(req.error);
     });
   }
 
-  async saveProject(project: ProjectRecord): Promise<void> {
+  async saveProjectBucket(bucket: ProjectBucket): Promise<void> {
     const db = await this.openDb();
     return new Promise((resolve, reject) => {
-      const tx = db.transaction(STORE_PROJECTS, 'readwrite');
-      tx.objectStore(STORE_PROJECTS).put(project);
+      const tx = db.transaction(STORE_PROJECT_BUCKETS, 'readwrite');
+      tx.objectStore(STORE_PROJECT_BUCKETS).put(bucket);
       tx.oncomplete = () => resolve();
       tx.onerror = () => reject(tx.error);
     });
   }
 
-  async saveProjectsBulk(projects: ProjectRecord[]): Promise<void> {
+  async saveProjectBucketsBulk(buckets: ProjectBucket[]): Promise<void> {
     const db = await this.openDb();
     return new Promise((resolve, reject) => {
-      const tx = db.transaction(STORE_PROJECTS, 'readwrite');
-      const store = tx.objectStore(STORE_PROJECTS);
-      for (const project of projects) {
-        store.put(project);
+      const tx = db.transaction(STORE_PROJECT_BUCKETS, 'readwrite');
+      const store = tx.objectStore(STORE_PROJECT_BUCKETS);
+      for (const bucket of buckets) {
+        store.put(bucket);
       }
       tx.oncomplete = () => resolve();
       tx.onerror = () => reject(tx.error);
     });
   }
 
-  async deleteProject(projectId: string): Promise<void> {
+  async deleteProjectBucket(projectId: string, crIdsToDelete: string[]): Promise<void> {
     const db = await this.openDb();
     return new Promise((resolve, reject) => {
-      const tx = db.transaction([STORE_PROJECTS, STORE_DOCUMENTS], 'readwrite');
-      tx.objectStore(STORE_PROJECTS).delete(projectId);
+      const tx = db.transaction(
+        [STORE_PROJECT_BUCKETS, STORE_CRS, STORE_DOCUMENTS],
+        'readwrite'
+      );
+      tx.objectStore(STORE_PROJECT_BUCKETS).delete(projectId);
+
+      const crStore = tx.objectStore(STORE_CRS);
+      const docStore = tx.objectStore(STORE_DOCUMENTS);
+      const crSet = new Set(crIdsToDelete);
+
+      for (const crId of crIdsToDelete) {
+        crStore.delete(crId);
+      }
+
+      if (crSet.size > 0) {
+        const cursorReq = docStore.openCursor();
+        cursorReq.onsuccess = () => {
+          const cursor = cursorReq.result;
+          if (cursor) {
+            const val = cursor.value as { crId?: string; projectId?: string };
+            const ownerId = val.crId ?? val.projectId ?? '';
+            if (crSet.has(ownerId)) {
+              cursor.delete();
+            }
+            cursor.continue();
+          }
+        };
+      }
+
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+  }
+
+  // --- Change Requests ---
+
+  async getAllCrs(): Promise<ChangeRequestRecord[]> {
+    const db = await this.openDb();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(STORE_CRS, 'readonly');
+      const req = tx.objectStore(STORE_CRS).getAll();
+      req.onsuccess = () => resolve((req.result as ChangeRequestRecord[]) ?? []);
+      req.onerror = () => reject(req.error);
+    });
+  }
+
+  async saveCr(cr: ChangeRequestRecord): Promise<void> {
+    const db = await this.openDb();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(STORE_CRS, 'readwrite');
+      tx.objectStore(STORE_CRS).put(cr);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+  }
+
+  async saveCrsBulk(crs: ChangeRequestRecord[]): Promise<void> {
+    const db = await this.openDb();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(STORE_CRS, 'readwrite');
+      const store = tx.objectStore(STORE_CRS);
+      for (const cr of crs) {
+        store.put(cr);
+      }
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+  }
+
+  async deleteCr(crId: string): Promise<void> {
+    const db = await this.openDb();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction([STORE_CRS, STORE_DOCUMENTS], 'readwrite');
+      tx.objectStore(STORE_CRS).delete(crId);
 
       const docStore = tx.objectStore(STORE_DOCUMENTS);
-      const index = docStore.index('by_project');
-      const cursorReq = index.openCursor(IDBKeyRange.only(projectId));
+      const cursorReq = docStore.openCursor();
       cursorReq.onsuccess = () => {
         const cursor = cursorReq.result;
         if (cursor) {
-          cursor.delete();
+          const val = cursor.value as { crId?: string; projectId?: string };
+          if (val.crId === crId || val.projectId === crId) {
+            cursor.delete();
+          }
           cursor.continue();
         }
       };
@@ -99,6 +191,8 @@ export class IndexedDbService {
       tx.onerror = () => reject(tx.error);
     });
   }
+
+  // --- Documents ---
 
   async saveDocument(doc: StoredDocumentRecord): Promise<void> {
     const db = await this.openDb();
@@ -143,6 +237,8 @@ export class IndexedDbService {
     });
   }
 
+  // --- Meta & Clear ---
+
   async getMeta<T>(key: string): Promise<T | undefined> {
     const db = await this.openDb();
     return new Promise((resolve, reject) => {
@@ -169,8 +265,12 @@ export class IndexedDbService {
   async clearAll(): Promise<void> {
     const db = await this.openDb();
     return new Promise((resolve, reject) => {
-      const tx = db.transaction([STORE_PROJECTS, STORE_DOCUMENTS, STORE_META], 'readwrite');
-      tx.objectStore(STORE_PROJECTS).clear();
+      const tx = db.transaction(
+        [STORE_PROJECT_BUCKETS, STORE_CRS, STORE_DOCUMENTS, STORE_META],
+        'readwrite'
+      );
+      tx.objectStore(STORE_PROJECT_BUCKETS).clear();
+      tx.objectStore(STORE_CRS).clear();
       tx.objectStore(STORE_DOCUMENTS).clear();
       tx.objectStore(STORE_META).clear();
       tx.oncomplete = () => resolve();

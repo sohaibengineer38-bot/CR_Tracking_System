@@ -1,5 +1,5 @@
 <div class="details-page">
-  @if (project(); as p) {
+  @if (cr(); as c) {
     <div class="details-header">
       <div class="header-left">
         <a mat-icon-button routerLink="/tracker" aria-label="Back to tracker">
@@ -7,23 +7,32 @@
         </a>
         <div>
           <div class="title-line">
-            <span class="code-badge">{{ p.code }}</span>
-            <h1>{{ p.name }}</h1>
-            <app-status-badge [status]="p.projectStatus" />
+            <button
+              type="button"
+              class="project-pill"
+              matTooltip="Open {{ projectName() }} project tab"
+              (click)="openParentProjectTab(c.projectId)"
+            >
+              <mat-icon>folder</mat-icon>
+              <span>{{ projectName() }}</span>
+            </button>
+            <span class="code-badge">{{ c.code }}</span>
+            <h1>{{ c.name }}</h1>
+            <app-status-badge [status]="c.crStatus" />
           </div>
           <div class="meta-line">
-            Created {{ p.createdAt | date: 'dd MMM yyyy, HH:mm' }} &middot; Last updated
-            {{ p.updatedAt | date: 'dd MMM yyyy, HH:mm' }}
+            Created {{ c.createdAt | date: 'dd MMM yyyy, HH:mm' }} &middot; Last updated
+            {{ c.updatedAt | date: 'dd MMM yyyy, HH:mm' }}
           </div>
         </div>
       </div>
 
       <div class="header-actions">
-        <a mat-stroked-button [routerLink]="['/projects', p.id, 'edit']">
+        <a mat-stroked-button [routerLink]="['/crs', c.id, 'edit']">
           <mat-icon>edit</mat-icon>
-          Edit Project
+          Edit CR
         </a>
-        <button mat-stroked-button class="delete-btn" (click)="deleteProject(p)">
+        <button mat-stroked-button class="delete-btn" (click)="deleteCr(c)">
           <mat-icon>delete_outline</mat-icon>
           Delete
         </button>
@@ -52,36 +61,40 @@
     <div class="details-grid">
       <!-- Left: Structured Tracking Info -->
       <div class="panel">
-        <h2 class="panel-title">Tracking Parameters</h2>
+        <h2 class="panel-title">CR Tracking Parameters</h2>
 
         <div class="info-grid">
           <div class="info-item">
-            <span class="info-label">Project Status</span>
-            <app-status-badge [status]="p.projectStatus" />
+            <span class="info-label">Parent Project</span>
+            <span class="info-value">{{ projectName() }}</span>
+          </div>
+          <div class="info-item">
+            <span class="info-label">CR Status</span>
+            <app-status-badge [status]="c.crStatus" />
           </div>
           <div class="info-item">
             <span class="info-label">Estimated Effort</span>
             <span class="info-value">
-              {{ p.manDays !== null ? p.manDays + ' Man-Days' : 'Not Estimated' }}
+              {{ c.manDays !== null ? c.manDays + ' Man-Days' : 'Not Estimated' }}
             </span>
           </div>
           <div class="info-item">
             <span class="info-label">SD Status</span>
-            <app-status-badge [status]="p.sdStatus" />
+            <app-status-badge [status]="c.sdStatus" />
           </div>
           <div class="info-item">
             <span class="info-label">Dev Kick-Off Date</span>
             <span class="info-value">
-              {{ p.devKickOffDate ? (p.devKickOffDate | date: 'dd MMM yyyy') : 'Not Scheduled' }}
+              {{ c.devKickOffDate ? (c.devKickOffDate | date: 'dd MMM yyyy') : 'Not Scheduled' }}
             </span>
           </div>
           <div class="info-item">
             <span class="info-label">Development Status</span>
-            <app-status-badge [status]="p.developmentStatus" />
+            <app-status-badge [status]="c.developmentStatus" />
           </div>
           <div class="info-item">
             <span class="info-label">UAT Status</span>
-            <app-status-badge [status]="p.uatStatus" />
+            <app-status-badge [status]="c.uatStatus" />
           </div>
         </div>
 
@@ -89,7 +102,7 @@
           <span class="info-label">Remarks &amp; Delivery Notes</span>
           <p class="remarks-content">
             {{
-              p.remarks ||
+              c.remarks ||
                 'No remarks recorded yet. Edit this record or update inline in the tracker.'
             }}
           </p>
@@ -109,16 +122,16 @@
                 multiple
                 hidden
                 [accept]="acceptedTypes"
-                (change)="onUploadDocs(p, cat, $event)"
+                (change)="onUploadDocs(c, cat, $event)"
               />
 
               <div class="doc-row-head">
                 <div class="head-left">
                   <span class="doc-cat">{{ categoryLabels[cat] }}</span>
-                  @if (getDocs(p, cat).length > 0) {
+                  @if (getDocs(c, cat).length > 0) {
                     <span class="doc-status ok">
-                      {{ getDocs(p, cat).length }} file{{
-                        getDocs(p, cat).length === 1 ? '' : 's'
+                      {{ getDocs(c, cat).length }} file{{
+                        getDocs(c, cat).length === 1 ? '' : 's'
                       }}
                     </span>
                   } @else {
@@ -137,15 +150,15 @@
                 </button>
               </div>
 
-              @if (getDocs(p, cat).length > 0) {
+              @if (getDocs(c, cat).length > 0) {
                 <div class="version-items">
-                  @for (doc of getDocs(p, cat); track doc.id; let idx = $index) {
+                  @for (doc of getDocs(c, cat); track doc.id; let idx = $index) {
                     <div class="doc-file-info">
                       <mat-icon class="file-ic">description</mat-icon>
                       <div class="doc-file-meta">
                         <div class="doc-filename">
                           <span>{{ doc.fileName }}</span>
-                          @if (idx === 0 && getDocs(p, cat).length > 1) {
+                          @if (idx === 0 && getDocs(c, cat).length > 1) {
                             <span class="latest-pill">Latest</span>
                           }
                         </div>
@@ -159,7 +172,7 @@
                           type="button"
                           class="mini-action"
                           matTooltip="Preview"
-                          (click)="previewDoc(p, cat, doc)"
+                          (click)="previewDoc(c, cat, doc)"
                         >
                           <mat-icon>visibility</mat-icon>
                         </button>
@@ -175,7 +188,7 @@
                           type="button"
                           class="mini-action danger"
                           matTooltip="Remove"
-                          (click)="removeDoc(p, cat, doc)"
+                          (click)="removeDoc(c, cat, doc)"
                         >
                           <mat-icon>delete_outline</mat-icon>
                         </button>
@@ -196,9 +209,9 @@
   } @else {
     <div class="panel not-found">
       <mat-icon>search_off</mat-icon>
-      <h2>Project not found</h2>
-      <p>This project record does not exist in local IndexedDB storage.</p>
-      <a mat-flat-button color="primary" routerLink="/tracker">Back to Project Tracker</a>
+      <h2>Change Request not found</h2>
+      <p>This CR record does not exist in local IndexedDB storage.</p>
+      <a mat-flat-button color="primary" routerLink="/tracker">Back to CR Tracker</a>
     </div>
   }
 </div>

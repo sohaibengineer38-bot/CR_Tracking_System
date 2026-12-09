@@ -17,8 +17,8 @@ import { ProjectStoreService } from '../../../core/services/project-store.servic
 export interface DocumentPreviewDialogData {
   meta: DocumentAttachmentMeta;
   allVersions?: DocumentAttachmentMeta[];
-  projectName: string;
-  projectId?: string;
+  crName: string;
+  crId?: string;
   allowAddVersion?: boolean;
   directFile?: File;
 }
@@ -37,7 +37,7 @@ type PreviewMode = 'pdf' | 'image' | 'csv' | 'text' | 'unsupported';
           <div class="title-block">
             <div class="file-title" [title]="activeMeta().fileName">{{ activeMeta().fileName }}</div>
             <div class="file-subtitle">
-              {{ categoryLabel() }} &middot; {{ data.projectName }}
+              {{ categoryLabel() }} &middot; {{ data.crName }}
               <span class="sub-meta">
                 ({{ formatSize(activeMeta().size) }} &middot;
                 {{ activeMeta().uploadedAt | date: 'dd MMM yyyy, HH:mm' }})
@@ -47,7 +47,7 @@ type PreviewMode = 'pdf' | 'image' | 'csv' | 'text' | 'unsupported';
         </div>
 
         <div class="header-actions">
-          @if (data.allowAddVersion && data.projectId) {
+          @if (data.allowAddVersion && data.crId) {
             <input
               #addVersionInput
               type="file"
@@ -549,10 +549,10 @@ export class DocumentPreviewDialogComponent implements OnInit, OnDestroy {
     const input = event.target as HTMLInputElement;
     const files = input.files ? Array.from(input.files) : [];
     input.value = '';
-    if (files.length === 0 || !this.data.projectId) return;
+    if (files.length === 0 || !this.data.crId) return;
 
     const updatedList = await this.store.uploadDocuments(
-      this.data.projectId,
+      this.data.crId,
       this.activeMeta().category,
       files
     );

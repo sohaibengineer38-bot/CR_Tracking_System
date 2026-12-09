@@ -1,40 +1,39 @@
 <div class="dashboard-page">
   <div class="page-header">
     <div>
-      <h1>Portfolio Overview</h1>
+      <h1>Unified CR Portfolio Dashboard</h1>
       <p class="subtitle">
-        Dynamically calculated from {{ stats().totalProjects }} active project &amp; CR records
-        stored in local IndexedDB. Click any KPI tile to drill into the tracker.
+        Consolidated overview across <strong>{{ stats().totalProjects }} Projects</strong> and
+        <strong>{{ stats().totalCrs }} Change Requests</strong> stored in local IndexedDB. Click any
+        KPI tile or Project row to drill into the tracker.
       </p>
     </div>
     <div class="header-actions">
       <a mat-stroked-button routerLink="/tracker">
         <mat-icon>table_rows</mat-icon>
-        Open Project Tracker
+        Open CR Tracker
       </a>
-      <a mat-flat-button color="primary" routerLink="/projects/new">
+      <a mat-flat-button color="primary" routerLink="/crs/new">
         <mat-icon>add</mat-icon>
-        New Project / CR
+        New CR
       </a>
     </div>
   </div>
 
-  <!-- 6 Core KPI Cards -->
+  <!-- 6 Core KPI Cards (Aggregated Across All Projects) -->
   <div class="kpi-grid">
     <button type="button" class="kpi-card" (click)="drillDown({})">
       <div class="kpi-top">
-        <span class="kpi-title">Total Projects</span>
+        <span class="kpi-title">Total CRs</span>
         <span class="kpi-icon tone-slate"><mat-icon>folder_copy</mat-icon></span>
       </div>
-      <div class="kpi-number">{{ stats().totalProjects }}</div>
-      <div class="kpi-sub">{{ stats().totalManDays }} total man-days</div>
+      <div class="kpi-number">{{ stats().totalCrs }}</div>
+      <div class="kpi-sub">
+        {{ stats().totalProjects }} projects &middot; {{ stats().totalManDays }} MD
+      </div>
     </button>
 
-    <button
-      type="button"
-      class="kpi-card"
-      (click)="drillDown({ projectStatus: 'In Progress' })"
-    >
+    <button type="button" class="kpi-card" (click)="drillDown({ crStatus: 'In Progress' })">
       <div class="kpi-top">
         <span class="kpi-title">In Progress</span>
         <span class="kpi-icon tone-blue"><mat-icon>autorenew</mat-icon></span>
@@ -43,11 +42,7 @@
       <div class="kpi-sub">{{ stats().inProgressManDays }} MD active effort</div>
     </button>
 
-    <button
-      type="button"
-      class="kpi-card"
-      (click)="drillDown({ projectStatus: 'Completed' })"
-    >
+    <button type="button" class="kpi-card" (click)="drillDown({ crStatus: 'Completed' })">
       <div class="kpi-top">
         <span class="kpi-title">Completed</span>
         <span class="kpi-icon tone-green"><mat-icon>check_circle</mat-icon></span>
@@ -56,7 +51,7 @@
       <div class="kpi-sub">{{ stats().completedManDays }} MD delivered</div>
     </button>
 
-    <button type="button" class="kpi-card" (click)="drillDown({ projectStatus: 'On Hold' })">
+    <button type="button" class="kpi-card" (click)="drillDown({ crStatus: 'On Hold' })">
       <div class="kpi-top">
         <span class="kpi-title">On Hold</span>
         <span class="kpi-icon tone-orange"><mat-icon>pause_circle</mat-icon></span>
@@ -65,11 +60,7 @@
       <div class="kpi-sub">{{ stats().notStarted }} not started yet</div>
     </button>
 
-    <button
-      type="button"
-      class="kpi-card"
-      (click)="drillDown({ sdStatus: 'PENDING_SIGNOFF' })"
-    >
+    <button type="button" class="kpi-card" (click)="drillDown({ sdStatus: 'PENDING_SIGNOFF' })">
       <div class="kpi-top">
         <span class="kpi-title">Pending SD Sign-Off</span>
         <span class="kpi-icon tone-amber"><mat-icon>rate_review</mat-icon></span>
@@ -88,18 +79,67 @@
     </button>
   </div>
 
+  <!-- Breakdown by Project Bucket -->
+  <div class="panel">
+    <div class="panel-header">
+      <h2>Projects Summary</h2>
+      <span class="panel-meta">Click any project to open its dedicated tab in the tracker</span>
+    </div>
+
+    <div class="queue-table-wrap">
+      <table class="queue-table project-summary-table">
+        <thead>
+          <tr>
+            <th>Project</th>
+            <th class="num-col">Total CRs</th>
+            <th class="num-col">In Progress</th>
+            <th class="num-col">Completed</th>
+            <th class="num-col">On Hold</th>
+            <th class="num-col">Pending SD</th>
+            <th class="num-col">Pending UAT</th>
+            <th class="num-col">Total Effort</th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (row of projectSummaries(); track row.project.id) {
+            <tr class="clickable-row" (click)="openProjectTab(row.project.id)">
+              <td>
+                <div class="project-bucket-cell">
+                  <span class="bucket-code">{{ row.project.code }}</span>
+                  <div>
+                    <div class="bucket-title">{{ row.project.name }}</div>
+                    @if (row.project.description) {
+                      <div class="bucket-desc">{{ row.project.description }}</div>
+                    }
+                  </div>
+                </div>
+              </td>
+              <td class="num-col"><strong>{{ row.totalCrs }}</strong></td>
+              <td class="num-col blue-num">{{ row.inProgress }}</td>
+              <td class="num-col green-num">{{ row.completed }}</td>
+              <td class="num-col orange-num">{{ row.onHold }}</td>
+              <td class="num-col amber-num">{{ row.pendingSdSignOff }}</td>
+              <td class="num-col purple-num">{{ row.pendingUat }}</td>
+              <td class="num-col"><strong>{{ row.totalManDays }} MD</strong></td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+  </div>
+
   <!-- Document Coverage Bar -->
   <div class="panel coverage-panel">
     <div class="panel-header">
-      <h2>Document Attachment Readiness</h2>
-      <span class="panel-meta">Artifacts persisted in IndexedDB</span>
+      <h2>Document Attachment Readiness (All CRs)</h2>
+      <span class="panel-meta">Multi-version artifacts persisted in IndexedDB</span>
     </div>
     <div class="coverage-grid">
       <div class="coverage-item">
         <div class="coverage-head">
           <span>BRD Documents</span>
           <strong>
-            {{ stats().brdAttachedCount }} / {{ stats().totalProjects }}
+            {{ stats().brdAttachedCount }} / {{ stats().totalCrs }}
             ({{ docPct(stats().brdAttachedCount) }}%)
           </strong>
         </div>
@@ -112,12 +152,15 @@
         <div class="coverage-head">
           <span>Effort Breakdowns</span>
           <strong>
-            {{ stats().manDaysDocAttachedCount }} / {{ stats().totalProjects }}
+            {{ stats().manDaysDocAttachedCount }} / {{ stats().totalCrs }}
             ({{ docPct(stats().manDaysDocAttachedCount) }}%)
           </strong>
         </div>
         <div class="bar-track">
-          <div class="bar-fill amber" [style.width.%]="docPct(stats().manDaysDocAttachedCount)"></div>
+          <div
+            class="bar-fill amber"
+            [style.width.%]="docPct(stats().manDaysDocAttachedCount)"
+          ></div>
         </div>
       </div>
 
@@ -125,7 +168,7 @@
         <div class="coverage-head">
           <span>Purchase Orders</span>
           <strong>
-            {{ stats().poAttachedCount }} / {{ stats().totalProjects }}
+            {{ stats().poAttachedCount }} / {{ stats().totalCrs }}
             ({{ docPct(stats().poAttachedCount) }}%)
           </strong>
         </div>
@@ -138,7 +181,7 @@
         <div class="coverage-head">
           <span>SD Documents</span>
           <strong>
-            {{ stats().sdAttachedCount }} / {{ stats().totalProjects }}
+            {{ stats().sdAttachedCount }} / {{ stats().totalCrs }}
             ({{ docPct(stats().sdAttachedCount) }}%)
           </strong>
         </div>
@@ -151,15 +194,12 @@
         <div class="coverage-head">
           <span>Test Cases</span>
           <strong>
-            {{ stats().testCasesAttachedCount }} / {{ stats().totalProjects }}
+            {{ stats().testCasesAttachedCount }} / {{ stats().totalCrs }}
             ({{ docPct(stats().testCasesAttachedCount) }}%)
           </strong>
         </div>
         <div class="bar-track">
-          <div
-            class="bar-fill green"
-            [style.width.%]="docPct(stats().testCasesAttachedCount)"
-          ></div>
+          <div class="bar-fill green" [style.width.%]="docPct(stats().testCasesAttachedCount)"></div>
         </div>
       </div>
     </div>
@@ -169,14 +209,14 @@
   <div class="analytics-grid">
     <div class="panel">
       <div class="panel-header">
-        <h2>Status Distribution</h2>
+        <h2>CR Status Distribution</h2>
         <span class="panel-meta">Across delivery phases</span>
       </div>
 
       <div class="breakdown-columns">
         <div class="breakdown-group">
-          <h3>Project Status</h3>
-          @for (row of projectBreakdown(); track row.label) {
+          <h3>CR Status</h3>
+          @for (row of crBreakdown(); track row.label) {
             <div class="dist-row">
               <span class="dist-label">{{ row.label }}</span>
               <div class="dist-bar-wrap">
@@ -247,13 +287,13 @@
     <div class="panel">
       <div class="panel-header">
         <h2>Pending Action &amp; Sign-Off Queue</h2>
-        <span class="panel-meta">{{ attentionProjects().length }} items</span>
+        <span class="panel-meta">{{ attentionCrs().length }} CRs</span>
       </div>
 
-      @if (attentionProjects().length === 0) {
+      @if (attentionCrs().length === 0) {
         <div class="empty-queue">
           <mat-icon>verified</mat-icon>
-          <span>All active projects have PO, SD Sign-Off, and UAT cleared.</span>
+          <span>All active CRs have PO, SD Sign-Off, and UAT cleared.</span>
         </div>
       } @else {
         <div class="queue-table-wrap">
@@ -263,23 +303,26 @@
                 <th>Project / CR</th>
                 <th>Status</th>
                 <th>Pending Gate</th>
-                <th>MD</th>
+                <th class="num-col">MD</th>
               </tr>
             </thead>
             <tbody>
-              @for (item of attentionProjects(); track item.project.id) {
+              @for (item of attentionCrs(); track item.cr.id) {
                 <tr>
                   <td>
-                    <a class="proj-link" [routerLink]="['/projects', item.project.id]">
-                      <span class="proj-code">{{ item.project.code }}</span>
-                      <span class="proj-name">{{ item.project.name }}</span>
+                    <a class="proj-link" [routerLink]="['/crs', item.cr.id]">
+                      <div class="code-row">
+                        <span class="mini-bucket">{{ item.projectName }}</span>
+                        <span class="proj-code">{{ item.cr.code }}</span>
+                      </div>
+                      <span class="proj-name">{{ item.cr.name }}</span>
                     </a>
                   </td>
                   <td>
-                    <app-status-badge [status]="item.project.projectStatus" />
+                    <app-status-badge [status]="item.cr.crStatus" />
                   </td>
                   <td class="reason-cell">{{ item.reason }}</td>
-                  <td class="md-cell">{{ item.project.manDays ?? '—' }}</td>
+                  <td class="md-cell">{{ item.cr.manDays ?? '—' }}</td>
                 </tr>
               }
             </tbody>

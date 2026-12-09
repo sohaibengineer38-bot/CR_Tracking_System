@@ -4,7 +4,7 @@
       <span class="brand-mark">
         <mat-icon>view_kanban</mat-icon>
       </span>
-      <span class="brand-text">CR &amp; Project Tracker</span>
+      <span class="brand-text">CR &amp; Project Management</span>
       <span class="phase-tag">Phase 1</span>
     </a>
 
@@ -16,8 +16,8 @@
         class="nav-link"
       >
         <mat-icon>table_chart</mat-icon>
-        <span>Project Tracker</span>
-        <span class="nav-count">{{ store.dashboardStats().totalProjects }}</span>
+        <span>CR Tracker</span>
+        <span class="nav-count">{{ store.dashboardStats().totalCrs }}</span>
       </a>
 
       <a routerLink="/dashboard" routerLinkActive="active" class="nav-link">
@@ -28,13 +28,13 @@
   </div>
 
   <div class="topbar-right">
-    <span class="storage-pill" title="All records & file blobs persist in browser IndexedDB">
+    <span class="storage-pill" title="All projects, CRs & file blobs persist in browser IndexedDB">
       <span class="live-dot"></span>
-      Local IndexedDB
+      {{ store.dashboardStats().totalProjects }} Projects &middot; Local DB
     </span>
-    <a routerLink="/projects/new" class="quick-add-link">
+    <a routerLink="/crs/new" class="quick-add-link">
       <mat-icon>add</mat-icon>
-      <span>New Project</span>
+      <span>New CR</span>
     </a>
   </div>
 </header>

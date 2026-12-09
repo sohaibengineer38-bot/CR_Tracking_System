@@ -1,7 +1,8 @@
 import {
+  ChangeRequestRecord,
   DocumentAttachmentMeta,
   DocumentCategory,
-  ProjectRecord,
+  ProjectBucket,
   StoredDocumentRecord,
 } from '../models/project.model';
 
@@ -52,19 +53,19 @@ function createSamplePdfBlob(title: string, lines: string[]): Blob {
   return new Blob([pdf], { type: 'application/pdf' });
 }
 
-function createSampleTestCasesCsv(projectCode: string, projectName: string): Blob {
+function createSampleTestCasesCsv(crCode: string, crName: string): Blob {
   const rows = [
-    'Test Case ID,Module,Scenario,Expected Result,Priority,Status',
-    `TC-001,${projectCode},Validate user access and role authorization,Authorized user accesses feature without errors,High,Passed`,
-    `TC-002,${projectCode},Verify primary workflow for ${projectName},Transaction completes and audit log entry is recorded,Critical,Passed`,
-    `TC-003,${projectCode},Validate boundary inputs and mandatory field checks,System displays clear validation feedback,Medium,Passed`,
-    `TC-004,${projectCode},Verify integration error handling and retry logic,Graceful fallback message displayed and alert logged,High,Pending`,
-    `TC-005,${projectCode},Confirm regression on existing modules,No impact on legacy functionality,High,Passed`,
+    'Test Case ID,CR Code,Scenario,Expected Result,Priority,Status',
+    `TC-001,${crCode},Validate user access and role authorization,Authorized user accesses feature without errors,High,Passed`,
+    `TC-002,${crCode},Verify primary workflow for ${crName},Transaction completes and audit log entry is recorded,Critical,Passed`,
+    `TC-003,${crCode},Validate boundary inputs and mandatory field checks,System displays clear validation feedback,Medium,Passed`,
+    `TC-004,${crCode},Verify integration error handling and retry logic,Graceful fallback message displayed and alert logged,High,Pending`,
+    `TC-005,${crCode},Confirm regression on existing modules,No impact on legacy functionality,High,Passed`,
   ];
   return new Blob([rows.join('\n')], { type: 'text/csv;charset=utf-8' });
 }
 
-function createEffortBreakdownCsv(projectCode: string, totalMd: number): Blob {
+function createEffortBreakdownCsv(crCode: string, totalMd: number): Blob {
   const analysis = Math.max(1, Math.round(totalMd * 0.15));
   const backend = Math.max(1, Math.round(totalMd * 0.4));
   const frontend = Math.max(1, Math.round(totalMd * 0.25));
@@ -72,19 +73,20 @@ function createEffortBreakdownCsv(projectCode: string, totalMd: number): Blob {
   const deploy = Math.max(1, totalMd - analysis - backend - frontend - qa);
 
   const rows = [
-    'Phase,Workstream,Resource Role,Estimated Man-Days,Notes',
-    `Analysis & BRD,${projectCode},Business Analyst,${analysis},Requirements workshop and impact assessment`,
-    `Backend / API,${projectCode},Senior Backend Engineer,${backend},Core services database schema and integration`,
-    `Frontend / UI,${projectCode},Frontend Engineer,${frontend},Screens validations and state integration`,
-    `QA & UAT Support,${projectCode},QA Engineer,${qa},Test pack authoring SIT and UAT defect triage`,
-    `Deployment & Hypercare,${projectCode},DevOps / Release,${deploy},Staging cutover and production release checklist`,
-    `TOTAL,${projectCode},All Streams,${analysis + backend + frontend + qa + deploy},Approved effort estimate`,
+    'Phase,CR Code,Resource Role,Estimated Man-Days,Notes',
+    `Analysis & BRD,${crCode},Business Analyst,${analysis},Requirements workshop and impact assessment`,
+    `Backend / API,${crCode},Senior Backend Engineer,${backend},Core services database schema and integration`,
+    `Frontend / UI,${crCode},Frontend Engineer,${frontend},Screens validations and state integration`,
+    `QA & UAT Support,${crCode},QA Engineer,${qa},Test pack authoring SIT and UAT defect triage`,
+    `Deployment & Hypercare,${crCode},DevOps / Release,${deploy},Staging cutover and production release checklist`,
+    `TOTAL,${crCode},All Streams,${analysis + backend + frontend + qa + deploy},Approved effort estimate`,
   ];
   return new Blob([rows.join('\n')], { type: 'text/csv;charset=utf-8' });
 }
 
 export interface SampleSeedBundle {
-  projects: ProjectRecord[];
+  projectBuckets: ProjectBucket[];
+  crs: ChangeRequestRecord[];
   documents: StoredDocumentRecord[];
 }
 
@@ -92,24 +94,60 @@ export function buildSampleSeedData(): SampleSeedBundle {
   const documents: StoredDocumentRecord[] = [];
   let seq = 1;
 
+  const projectBuckets: ProjectBucket[] = [
+    {
+      id: 'bucket-ptml',
+      name: 'PTML',
+      code: 'PTML',
+      description: 'PTML GSM Flows, BVS & Core Telco Change Requests',
+      createdAt: '2026-07-01T08:00:00Z',
+      updatedAt: '2026-12-06T10:00:00Z',
+    },
+    {
+      id: 'bucket-onic',
+      name: 'ONIC',
+      code: 'ONIC',
+      description: 'ONIC Digital Telco Onboarding, Portal & Billing CRs',
+      createdAt: '2026-07-15T08:00:00Z',
+      updatedAt: '2026-12-05T15:00:00Z',
+    },
+    {
+      id: 'bucket-jazz',
+      name: 'JAZZ',
+      code: 'JAZZ',
+      description: 'JAZZ Retailer MDM, KYC & Settlement Enhancements',
+      createdAt: '2026-08-01T08:00:00Z',
+      updatedAt: '2026-12-04T09:50:00Z',
+    },
+    {
+      id: 'bucket-erp',
+      name: 'Enterprise Core',
+      code: 'ERP',
+      description: 'Internal ERP, HRMS, Audit & Data Warehouse CRs',
+      createdAt: '2026-08-15T08:00:00Z',
+      updatedAt: '2026-12-06T12:10:00Z',
+    },
+  ];
+
   const attach = (
-    projectId: string,
-    projectCode: string,
+    crId: string,
     projectName: string,
+    crCode: string,
+    crName: string,
     category: DocumentCategory,
     fileName: string,
     uploadedAt: string,
     totalMd = 20
   ): DocumentAttachmentMeta => {
-    const id = `doc-${projectId}-${category}-${seq++}`;
+    const id = `doc-${crId}-${category}-${seq++}`;
     let blob: Blob;
     let mimeType: string;
 
     if (category === 'manDaysBreakdown' && fileName.endsWith('.csv')) {
-      blob = createEffortBreakdownCsv(projectCode, totalMd);
+      blob = createEffortBreakdownCsv(crCode, totalMd);
       mimeType = 'text/csv';
     } else if (fileName.endsWith('.csv')) {
-      blob = createSampleTestCasesCsv(projectCode, projectName);
+      blob = createSampleTestCasesCsv(crCode, crName);
       mimeType = 'text/csv';
     } else {
       const labelMap: Record<DocumentCategory, string> = {
@@ -119,15 +157,15 @@ export function buildSampleSeedData(): SampleSeedBundle {
         sdDocument: 'Solution Design (SD) Specification',
         testCases: 'UAT Test Cases Pack',
       };
-      blob = createSamplePdfBlob(`${labelMap[category]} - ${projectCode}`, [
-        `Project / CR: ${projectName}`,
-        `Reference Code: ${projectCode}`,
-        `Document Version File: ${fileName}`,
+      blob = createSamplePdfBlob(`${labelMap[category]} - ${crCode}`, [
+        `Project: ${projectName}`,
+        `Change Request: ${crName} (${crCode})`,
+        `Document File: ${fileName}`,
         `Uploaded Date: ${uploadedAt.slice(0, 10)}`,
         '----------------------------------------------------------------------',
         'Sample prototype document persisted locally in browser IndexedDB.',
         'Multiple versions can be attached, previewed, downloaded, or removed',
-        'directly from the Project Tracker, Form, or Project Details screens.',
+        'directly from the CR Tracker, Form, or CR Details screens.',
       ]);
       mimeType = 'application/pdf';
     }
@@ -141,36 +179,692 @@ export function buildSampleSeedData(): SampleSeedBundle {
       uploadedAt,
     };
 
-    documents.push({ ...meta, projectId, blob });
+    documents.push({ ...meta, crId, blob });
     return meta;
   };
 
-  // Ordered chronologically; store displays newest (latest createdAt) on top by default
-  const projects: ProjectRecord[] = [
+  const crs: ChangeRequestRecord[] = [
+    // === PTML (4 CRs) ===
     {
-      id: 'proj-012',
-      code: 'CR-2026-012',
-      name: 'Data Warehouse Daily ETL Partitioning',
-      projectStatus: 'Not Started',
+      id: 'cr-ptml-004',
+      projectId: 'bucket-ptml',
+      code: 'PTML-CR-004',
+      name: 'BVS Biometric SIM Issuance UI Revamp',
+      crStatus: 'Not Started',
       brdDocument: [
         attach(
-          'proj-012',
-          'CR-2026-012',
+          'cr-ptml-004',
+          'PTML',
+          'PTML-CR-004',
+          'BVS Biometric SIM Issuance UI Revamp',
+          'brdDocument',
+          'BRD_PTML_BVS_UI_v1.1.pdf',
+          '2026-12-06T10:15:00Z'
+        ),
+        attach(
+          'cr-ptml-004',
+          'PTML',
+          'PTML-CR-004',
+          'BVS Biometric SIM Issuance UI Revamp',
+          'brdDocument',
+          'BRD_PTML_BVS_UI_v1.0.pdf',
+          '2026-12-03T09:00:00Z'
+        ),
+      ],
+      manDays: 22,
+      manDaysBreakdown: [
+        attach(
+          'cr-ptml-004',
+          'PTML',
+          'PTML-CR-004',
+          'BVS Biometric SIM Issuance UI Revamp',
+          'manDaysBreakdown',
+          'Effort_PTML_BVS_22MD.csv',
+          '2026-12-06T11:30:00Z',
+          22
+        ),
+      ],
+      purchaseOrder: [],
+      sdDocument: [],
+      sdStatus: 'Not Started',
+      devKickOffDate: null,
+      developmentStatus: 'Not Started',
+      testCases: [],
+      uatStatus: 'Not Started',
+      remarks: 'Commercial effort (22 MD) approved by PTML Business. Awaiting Procurement PO.',
+      createdAt: '2026-12-06T09:20:00Z',
+      updatedAt: '2026-12-06T12:10:00Z',
+    },
+    {
+      id: 'cr-ptml-003',
+      projectId: 'bucket-ptml',
+      code: 'PTML-CR-003',
+      name: 'GSM Geo-Fencing Validation for Retailer Sales',
+      crStatus: 'In Progress',
+      brdDocument: [
+        attach(
+          'cr-ptml-003',
+          'PTML',
+          'PTML-CR-003',
+          'GSM Geo-Fencing Validation for Retailer Sales',
+          'brdDocument',
+          'BRD_PTML_GeoFencing_v1.2.pdf',
+          '2026-11-18T10:00:00Z'
+        ),
+      ],
+      manDays: 34,
+      manDaysBreakdown: [
+        attach(
+          'cr-ptml-003',
+          'PTML',
+          'PTML-CR-003',
+          'GSM Geo-Fencing Validation for Retailer Sales',
+          'manDaysBreakdown',
+          'Effort_PTML_GeoFencing_34MD.csv',
+          '2026-11-19T14:20:00Z',
+          34
+        ),
+      ],
+      purchaseOrder: [
+        attach(
+          'cr-ptml-003',
+          'PTML',
+          'PTML-CR-003',
+          'GSM Geo-Fencing Validation for Retailer Sales',
+          'purchaseOrder',
+          'PO-PTML-9081_GeoFence.pdf',
+          '2026-11-21T11:30:00Z'
+        ),
+      ],
+      sdDocument: [
+        attach(
+          'cr-ptml-003',
+          'PTML',
+          'PTML-CR-003',
+          'GSM Geo-Fencing Validation for Retailer Sales',
+          'sdDocument',
+          'SD_PTML_GeoFence_v1.1_Revised.pdf',
+          '2026-12-02T16:00:00Z'
+        ),
+        attach(
+          'cr-ptml-003',
+          'PTML',
+          'PTML-CR-003',
+          'GSM Geo-Fencing Validation for Retailer Sales',
+          'sdDocument',
+          'SD_PTML_GeoFence_v1.0_Draft.pdf',
+          '2026-11-27T13:15:00Z'
+        ),
+      ],
+      sdStatus: 'In Review',
+      devKickOffDate: null,
+      developmentStatus: 'Not Started',
+      testCases: [],
+      uatStatus: 'Not Started',
+      remarks: 'SD v1.1 shared with PTML Solutions & Security team; minor GPS tolerance query open.',
+      createdAt: '2026-11-18T09:00:00Z',
+      updatedAt: '2026-12-05T17:00:00Z',
+    },
+    {
+      id: 'cr-ptml-002',
+      projectId: 'bucket-ptml',
+      code: 'PTML-CR-002',
+      name: 'Handler Creation & Approval Workflow Automation',
+      crStatus: 'In Progress',
+      brdDocument: [
+        attach(
+          'cr-ptml-002',
+          'PTML',
+          'PTML-CR-002',
+          'Handler Creation & Approval Workflow Automation',
+          'brdDocument',
+          'BRD_PTML_Handler_Workflow_v1.0.pdf',
+          '2026-10-12T10:15:00Z'
+        ),
+      ],
+      manDays: 28,
+      manDaysBreakdown: [
+        attach(
+          'cr-ptml-002',
+          'PTML',
+          'PTML-CR-002',
+          'Handler Creation & Approval Workflow Automation',
+          'manDaysBreakdown',
+          'Effort_PTML_Handler_28MD.csv',
+          '2026-10-14T11:00:00Z',
+          28
+        ),
+      ],
+      purchaseOrder: [
+        attach(
+          'cr-ptml-002',
+          'PTML',
+          'PTML-CR-002',
+          'Handler Creation & Approval Workflow Automation',
+          'purchaseOrder',
+          'PO-PTML-8955_Handler.pdf',
+          '2026-10-18T08:40:00Z'
+        ),
+      ],
+      sdDocument: [
+        attach(
+          'cr-ptml-002',
+          'PTML',
+          'PTML-CR-002',
+          'Handler Creation & Approval Workflow Automation',
+          'sdDocument',
+          'SD_PTML_Handler_v1.3_Signed.pdf',
+          '2026-11-01T12:00:00Z'
+        ),
+      ],
+      sdStatus: 'Signed Off',
+      devKickOffDate: '2026-11-09',
+      developmentStatus: 'Completed',
+      testCases: [
+        attach(
+          'cr-ptml-002',
+          'PTML',
+          'PTML-CR-002',
+          'Handler Creation & Approval Workflow Automation',
+          'testCases',
+          'TC_PTML_Handler_UAT_v2.csv',
+          '2026-12-03T16:15:00Z'
+        ),
+        attach(
+          'cr-ptml-002',
+          'PTML',
+          'PTML-CR-002',
+          'Handler Creation & Approval Workflow Automation',
+          'testCases',
+          'TC_PTML_Handler_UAT_v1.csv',
+          '2026-11-28T10:00:00Z'
+        ),
+      ],
+      uatStatus: 'Pending UAT',
+      remarks: 'SIT signed off. Staging credentials shared with PTML Operations for UAT execution.',
+      createdAt: '2026-10-10T09:15:00Z',
+      updatedAt: '2026-12-06T10:30:00Z',
+    },
+    {
+      id: 'cr-ptml-001',
+      projectId: 'bucket-ptml',
+      code: 'PTML-CR-001',
+      name: 'Core GSM Provisioning API Gateway Upgrade',
+      crStatus: 'Completed',
+      brdDocument: [
+        attach(
+          'cr-ptml-001',
+          'PTML',
+          'PTML-CR-001',
+          'Core GSM Provisioning API Gateway Upgrade',
+          'brdDocument',
+          'BRD_PTML_GSM_Gateway_v2.0.pdf',
+          '2026-07-15T10:00:00Z'
+        ),
+      ],
+      manDays: 45,
+      manDaysBreakdown: [
+        attach(
+          'cr-ptml-001',
+          'PTML',
+          'PTML-CR-001',
+          'Core GSM Provisioning API Gateway Upgrade',
+          'manDaysBreakdown',
+          'Effort_PTML_Gateway_45MD.csv',
+          '2026-07-16T14:15:00Z',
+          45
+        ),
+      ],
+      purchaseOrder: [
+        attach(
+          'cr-ptml-001',
+          'PTML',
+          'PTML-CR-001',
+          'Core GSM Provisioning API Gateway Upgrade',
+          'purchaseOrder',
+          'PO-PTML-8841_Gateway.pdf',
+          '2026-07-18T09:15:00Z'
+        ),
+      ],
+      sdDocument: [
+        attach(
+          'cr-ptml-001',
+          'PTML',
+          'PTML-CR-001',
+          'Core GSM Provisioning API Gateway Upgrade',
+          'sdDocument',
+          'SD_PTML_Gateway_v2.1.pdf',
+          '2026-07-29T14:30:00Z'
+        ),
+      ],
+      sdStatus: 'Signed Off',
+      devKickOffDate: '2026-08-10',
+      developmentStatus: 'Completed',
+      testCases: [
+        attach(
+          'cr-ptml-001',
+          'PTML',
+          'PTML-CR-001',
+          'Core GSM Provisioning API Gateway Upgrade',
+          'testCases',
+          'TC_PTML_Gateway_Signoff.csv',
+          '2026-09-22T11:00:00Z'
+        ),
+      ],
+      uatStatus: 'Signed Off',
+      remarks: 'Deployed to production on 08 Oct. Post-release hypercare completed with zero P1 defects.',
+      createdAt: '2026-07-10T08:00:00Z',
+      updatedAt: '2026-10-12T16:40:00Z',
+    },
+
+    // === ONIC (3 CRs) ===
+    {
+      id: 'cr-onic-003',
+      projectId: 'bucket-onic',
+      code: 'ONIC-CR-003',
+      name: 'eSIM Instant Activation & QR Provisioning',
+      crStatus: 'In Progress',
+      brdDocument: [
+        attach(
+          'cr-onic-003',
+          'ONIC',
+          'ONIC-CR-003',
+          'eSIM Instant Activation & QR Provisioning',
+          'brdDocument',
+          'BRD_ONIC_eSIM_v1.0.pdf',
+          '2026-11-22T11:20:00Z'
+        ),
+      ],
+      manDays: 40,
+      manDaysBreakdown: [
+        attach(
+          'cr-onic-003',
+          'ONIC',
+          'ONIC-CR-003',
+          'eSIM Instant Activation & QR Provisioning',
+          'manDaysBreakdown',
+          'Effort_ONIC_eSIM_40MD.csv',
+          '2026-11-23T09:00:00Z',
+          40
+        ),
+      ],
+      purchaseOrder: [
+        attach(
+          'cr-onic-003',
+          'ONIC',
+          'ONIC-CR-003',
+          'eSIM Instant Activation & QR Provisioning',
+          'purchaseOrder',
+          'PO-ONIC-9072_eSIM.pdf',
+          '2026-11-25T09:30:00Z'
+        ),
+      ],
+      sdDocument: [],
+      sdStatus: 'In Preparation',
+      devKickOffDate: null,
+      developmentStatus: 'Not Started',
+      testCases: [],
+      uatStatus: 'Not Started',
+      remarks: 'PO received. Solution Architect drafting SM-DP+ callback & QR generation sequence.',
+      createdAt: '2026-11-22T08:45:00Z',
+      updatedAt: '2026-12-05T15:15:00Z',
+    },
+    {
+      id: 'cr-onic-002',
+      projectId: 'bucket-onic',
+      code: 'ONIC-CR-002',
+      name: 'Customer Portal SSO & MFA Rollout',
+      crStatus: 'In Progress',
+      brdDocument: [
+        attach(
+          'cr-onic-002',
+          'ONIC',
+          'ONIC-CR-002',
+          'Customer Portal SSO & MFA Rollout',
+          'brdDocument',
+          'BRD_ONIC_Portal_SSO_v1.3.pdf',
+          '2026-09-20T10:00:00Z'
+        ),
+      ],
+      manDays: 32,
+      manDaysBreakdown: [
+        attach(
+          'cr-onic-002',
+          'ONIC',
+          'ONIC-CR-002',
+          'Customer Portal SSO & MFA Rollout',
+          'manDaysBreakdown',
+          'Effort_ONIC_SSO_32MD.csv',
+          '2026-09-22T12:15:00Z',
+          32
+        ),
+      ],
+      purchaseOrder: [
+        attach(
+          'cr-onic-002',
+          'ONIC',
+          'ONIC-CR-002',
+          'Customer Portal SSO & MFA Rollout',
+          'purchaseOrder',
+          'PO-ONIC-8904_SSO.pdf',
+          '2026-09-24T10:20:00Z'
+        ),
+      ],
+      sdDocument: [
+        attach(
+          'cr-onic-002',
+          'ONIC',
+          'ONIC-CR-002',
+          'Customer Portal SSO & MFA Rollout',
+          'sdDocument',
+          'SD_ONIC_SSO_MFA_v1.4.pdf',
+          '2026-10-08T13:45:00Z'
+        ),
+      ],
+      sdStatus: 'Signed Off',
+      devKickOffDate: '2026-10-19',
+      developmentStatus: 'Code Review',
+      testCases: [
+        attach(
+          'cr-onic-002',
+          'ONIC',
+          'ONIC-CR-002',
+          'Customer Portal SSO & MFA Rollout',
+          'testCases',
+          'TC_ONIC_SSO_MFA.csv',
+          '2026-12-01T15:30:00Z'
+        ),
+      ],
+      uatStatus: 'Pending UAT',
+      remarks: 'Code review closing this week; InfoSec & ONIC Digital UAT scheduled for Monday.',
+      createdAt: '2026-09-18T09:00:00Z',
+      updatedAt: '2026-12-04T11:20:00Z',
+    },
+    {
+      id: 'cr-onic-001',
+      projectId: 'bucket-onic',
+      code: 'ONIC-CR-001',
+      name: 'Tiered Data Bundle Promo Engine',
+      crStatus: 'On Hold',
+      brdDocument: [
+        attach(
+          'cr-onic-001',
+          'ONIC',
+          'ONIC-CR-001',
+          'Tiered Data Bundle Promo Engine',
+          'brdDocument',
+          'BRD_ONIC_Promo_v1.0.pdf',
+          '2026-09-04T11:30:00Z'
+        ),
+      ],
+      manDays: 26,
+      manDaysBreakdown: [
+        attach(
+          'cr-onic-001',
+          'ONIC',
+          'ONIC-CR-001',
+          'Tiered Data Bundle Promo Engine',
+          'manDaysBreakdown',
+          'Effort_ONIC_Promo_26MD.csv',
+          '2026-09-08T10:00:00Z',
+          26
+        ),
+      ],
+      purchaseOrder: [
+        attach(
+          'cr-onic-001',
+          'ONIC',
+          'ONIC-CR-001',
+          'Tiered Data Bundle Promo Engine',
+          'purchaseOrder',
+          'PO-ONIC-8890_Promo.pdf',
+          '2026-09-10T10:15:00Z'
+        ),
+      ],
+      sdDocument: [
+        attach(
+          'cr-onic-001',
+          'ONIC',
+          'ONIC-CR-001',
+          'Tiered Data Bundle Promo Engine',
+          'sdDocument',
+          'SD_ONIC_Promo_v1.1.pdf',
+          '2026-10-03T14:00:00Z'
+        ),
+      ],
+      sdStatus: 'In Review',
+      devKickOffDate: null,
+      developmentStatus: 'On Hold',
+      testCases: [],
+      uatStatus: 'Not Started',
+      remarks: 'Paused pending Q1 pricing policy revision from Commercial team.',
+      createdAt: '2026-09-02T09:00:00Z',
+      updatedAt: '2026-11-20T16:30:00Z',
+    },
+
+    // === JAZZ (3 CRs) ===
+    {
+      id: 'cr-jazz-003',
+      projectId: 'bucket-jazz',
+      code: 'JAZZ-CR-003',
+      name: 'Cash-In / Cash-Out Fraud Velocity Limits',
+      crStatus: 'In Progress',
+      brdDocument: [
+        attach(
+          'cr-jazz-003',
+          'JAZZ',
+          'JAZZ-CR-003',
+          'Cash-In / Cash-Out Fraud Velocity Limits',
+          'brdDocument',
+          'BRD_JAZZ_CICO_Limits_v1.0.pdf',
+          '2026-11-12T10:00:00Z'
+        ),
+      ],
+      manDays: 24,
+      manDaysBreakdown: [
+        attach(
+          'cr-jazz-003',
+          'JAZZ',
+          'JAZZ-CR-003',
+          'Cash-In / Cash-Out Fraud Velocity Limits',
+          'manDaysBreakdown',
+          'Effort_JAZZ_CICO_24MD.csv',
+          '2026-11-13T14:20:00Z',
+          24
+        ),
+      ],
+      purchaseOrder: [
+        attach(
+          'cr-jazz-003',
+          'JAZZ',
+          'JAZZ-CR-003',
+          'Cash-In / Cash-Out Fraud Velocity Limits',
+          'purchaseOrder',
+          'PO-JAZZ-9088_CICO.pdf',
+          '2026-11-15T11:30:00Z'
+        ),
+      ],
+      sdDocument: [
+        attach(
+          'cr-jazz-003',
+          'JAZZ',
+          'JAZZ-CR-003',
+          'Cash-In / Cash-Out Fraud Velocity Limits',
+          'sdDocument',
+          'SD_JAZZ_CICO_Signed_v1.0.pdf',
+          '2026-11-29T16:00:00Z'
+        ),
+      ],
+      sdStatus: 'Signed Off',
+      devKickOffDate: '2026-12-08',
+      developmentStatus: 'Not Started',
+      testCases: [],
+      uatStatus: 'Not Started',
+      remarks: 'SD formally signed off by Risk & Compliance. Backend squad starting Sprint 1.',
+      createdAt: '2026-11-10T14:00:00Z',
+      updatedAt: '2026-12-06T17:00:00Z',
+    },
+    {
+      id: 'cr-jazz-002',
+      projectId: 'bucket-jazz',
+      code: 'JAZZ-CR-002',
+      name: 'Retailer MDM Device Telemetry Sync',
+      crStatus: 'In Progress',
+      brdDocument: [
+        attach(
+          'cr-jazz-002',
+          'JAZZ',
+          'JAZZ-CR-002',
+          'Retailer MDM Device Telemetry Sync',
+          'brdDocument',
+          'BRD_JAZZ_MDM_Telemetry_v1.0.pdf',
+          '2026-10-05T09:40:00Z'
+        ),
+      ],
+      manDays: 30,
+      manDaysBreakdown: [
+        attach(
+          'cr-jazz-002',
+          'JAZZ',
+          'JAZZ-CR-002',
+          'Retailer MDM Device Telemetry Sync',
+          'manDaysBreakdown',
+          'Effort_JAZZ_MDM_30MD.csv',
+          '2026-10-07T14:00:00Z',
+          30
+        ),
+      ],
+      purchaseOrder: [
+        attach(
+          'cr-jazz-002',
+          'JAZZ',
+          'JAZZ-CR-002',
+          'Retailer MDM Device Telemetry Sync',
+          'purchaseOrder',
+          'PO-JAZZ-8960_MDM.pdf',
+          '2026-10-09T11:05:00Z'
+        ),
+      ],
+      sdDocument: [
+        attach(
+          'cr-jazz-002',
+          'JAZZ',
+          'JAZZ-CR-002',
+          'Retailer MDM Device Telemetry Sync',
+          'sdDocument',
+          'SD_JAZZ_MDM_v1.2.pdf',
+          '2026-10-22T15:10:00Z'
+        ),
+      ],
+      sdStatus: 'Signed Off',
+      devKickOffDate: '2026-11-02',
+      developmentStatus: 'In Progress',
+      testCases: [],
+      uatStatus: 'Not Started',
+      remarks: 'Sprint 2 underway (65% complete). QA drafting device offline-queue test suite.',
+      createdAt: '2026-10-03T10:30:00Z',
+      updatedAt: '2026-12-05T14:00:00Z',
+    },
+    {
+      id: 'cr-jazz-001',
+      projectId: 'bucket-jazz',
+      code: 'JAZZ-CR-001',
+      name: 'Agent Commission Settlement Reconciliation',
+      crStatus: 'In Progress',
+      brdDocument: [
+        attach(
+          'cr-jazz-001',
+          'JAZZ',
+          'JAZZ-CR-001',
+          'Agent Commission Settlement Reconciliation',
+          'brdDocument',
+          'BRD_JAZZ_Settlement_v1.0.pdf',
+          '2026-10-22T09:30:00Z'
+        ),
+      ],
+      manDays: 16,
+      manDaysBreakdown: [
+        attach(
+          'cr-jazz-001',
+          'JAZZ',
+          'JAZZ-CR-001',
+          'Agent Commission Settlement Reconciliation',
+          'manDaysBreakdown',
+          'Effort_JAZZ_Settlement_16MD.csv',
+          '2026-10-23T15:00:00Z',
+          16
+        ),
+      ],
+      purchaseOrder: [
+        attach(
+          'cr-jazz-001',
+          'JAZZ',
+          'JAZZ-CR-001',
+          'Agent Commission Settlement Reconciliation',
+          'purchaseOrder',
+          'PO-JAZZ-9031_Settlement.pdf',
+          '2026-10-24T09:45:00Z'
+        ),
+      ],
+      sdDocument: [
+        attach(
+          'cr-jazz-001',
+          'JAZZ',
+          'JAZZ-CR-001',
+          'Agent Commission Settlement Reconciliation',
+          'sdDocument',
+          'SD_JAZZ_Settlement_v1.0.pdf',
+          '2026-11-04T10:30:00Z'
+        ),
+      ],
+      sdStatus: 'Signed Off',
+      devKickOffDate: '2026-11-10',
+      developmentStatus: 'Completed',
+      testCases: [
+        attach(
+          'cr-jazz-001',
+          'JAZZ',
+          'JAZZ-CR-001',
+          'Agent Commission Settlement Reconciliation',
+          'testCases',
+          'TC_JAZZ_Settlement_UAT.csv',
+          '2026-11-28T13:20:00Z'
+        ),
+      ],
+      uatStatus: 'In Progress',
+      remarks: 'Finance team validating 14 of 18 settlement edge cases. Target sign-off this Friday.',
+      createdAt: '2026-09-25T08:00:00Z',
+      updatedAt: '2026-12-07T09:15:00Z',
+    },
+
+    // === Enterprise Core (2 CRs) ===
+    {
+      id: 'cr-erp-002',
+      projectId: 'bucket-erp',
+      code: 'ERP-CR-002',
+      name: 'Data Warehouse Daily ETL Partitioning',
+      crStatus: 'Not Started',
+      brdDocument: [
+        attach(
+          'cr-erp-002',
+          'Enterprise Core',
+          'ERP-CR-002',
           'Data Warehouse Daily ETL Partitioning',
           'brdDocument',
           'BRD_DW_ETL_Partitioning_v1.0.pdf',
-          '2026-12-06T10:15:00Z'
+          '2026-12-05T10:15:00Z'
         ),
       ],
       manDays: 15,
       manDaysBreakdown: [
         attach(
-          'proj-012',
-          'CR-2026-012',
+          'cr-erp-002',
+          'Enterprise Core',
+          'ERP-CR-002',
           'Data Warehouse Daily ETL Partitioning',
           'manDaysBreakdown',
-          'Effort_Breakdown_CR-2026-012.csv',
-          '2026-12-06T11:40:00Z',
+          'Effort_DW_ETL_15MD.csv',
+          '2026-12-05T11:40:00Z',
           15
         ),
       ],
@@ -182,547 +876,21 @@ export function buildSampleSeedData(): SampleSeedBundle {
       testCases: [],
       uatStatus: 'Not Started',
       remarks: 'Newly initiated CR from BI Operations to cut overnight ETL batch window by 40%.',
-      createdAt: '2026-12-06T09:20:00Z',
+      createdAt: '2026-12-05T09:20:00Z',
       updatedAt: '2026-12-06T12:10:00Z',
     },
     {
-      id: 'proj-011',
-      code: 'CR-2026-011',
-      name: 'Billing Engine Tiered Discount Module',
-      projectStatus: 'Not Started',
+      id: 'cr-erp-001',
+      projectId: 'bucket-erp',
+      code: 'ERP-CR-001',
+      name: 'Legacy SSRS Reporting Server Decommission',
+      crStatus: 'Completed',
       brdDocument: [
         attach(
-          'proj-011',
-          'CR-2026-011',
-          'Billing Engine Tiered Discount Module',
-          'brdDocument',
-          'BRD_Billing_Tiered_Discount_v1.1.pdf',
-          '2026-12-01T14:00:00Z'
-        ),
-        attach(
-          'proj-011',
-          'CR-2026-011',
-          'Billing Engine Tiered Discount Module',
-          'brdDocument',
-          'BRD_Billing_Tiered_Discount_v1.0.pdf',
-          '2026-11-24T13:30:00Z'
-        ),
-      ],
-      manDays: 22,
-      manDaysBreakdown: [
-        attach(
-          'proj-011',
-          'CR-2026-011',
-          'Billing Engine Tiered Discount Module',
-          'manDaysBreakdown',
-          'Effort_Estimate_Billing_22MD.csv',
-          '2026-11-26T16:10:00Z',
-          22
-        ),
-      ],
-      purchaseOrder: [],
-      sdDocument: [],
-      sdStatus: 'Not Started',
-      devKickOffDate: null,
-      developmentStatus: 'Not Started',
-      testCases: [],
-      uatStatus: 'Not Started',
-      remarks: 'Commercial proposal & 22 MD effort breakdown approved. Awaiting Procurement PO issuance.',
-      createdAt: '2026-11-24T13:10:00Z',
-      updatedAt: '2026-12-02T10:00:00Z',
-    },
-    {
-      id: 'proj-010',
-      code: 'CR-2026-010',
-      name: 'Payment Settlement ISO-20022 Upgrade',
-      projectStatus: 'In Progress',
-      brdDocument: [
-        attach(
-          'proj-010',
-          'CR-2026-010',
-          'Payment Settlement ISO-20022 Upgrade',
-          'brdDocument',
-          'BRD_ISO20022_Payments_v2.0.pdf',
-          '2026-11-14T11:20:00Z'
-        ),
-      ],
-      manDays: 55,
-      manDaysBreakdown: [
-        attach(
-          'proj-010',
-          'CR-2026-010',
-          'Payment Settlement ISO-20022 Upgrade',
-          'manDaysBreakdown',
-          'ISO20022_Effort_Breakdown_55MD.csv',
-          '2026-11-15T09:00:00Z',
-          55
-        ),
-      ],
-      purchaseOrder: [
-        attach(
-          'proj-010',
-          'CR-2026-010',
-          'Payment Settlement ISO-20022 Upgrade',
-          'purchaseOrder',
-          'PO-2026-9072_ISO20022.pdf',
-          '2026-11-15T09:30:00Z'
-        ),
-      ],
-      sdDocument: [],
-      sdStatus: 'In Preparation',
-      devKickOffDate: null,
-      developmentStatus: 'Not Started',
-      testCases: [],
-      uatStatus: 'Not Started',
-      remarks: 'PO received. Solution Architect drafting XML message mapping and clearing house flows.',
-      createdAt: '2026-11-10T08:45:00Z',
-      updatedAt: '2026-12-05T15:15:00Z',
-    },
-    {
-      id: 'proj-009',
-      code: 'CR-2026-009',
-      name: 'Compliance Audit Trail & Export Service',
-      projectStatus: 'In Progress',
-      brdDocument: [
-        attach(
-          'proj-009',
-          'CR-2026-009',
-          'Compliance Audit Trail & Export Service',
-          'brdDocument',
-          'BRD_Compliance_Audit_v1.0.pdf',
-          '2026-11-08T10:00:00Z'
-        ),
-      ],
-      manDays: 24,
-      manDaysBreakdown: [
-        attach(
-          'proj-009',
-          'CR-2026-009',
-          'Compliance Audit Trail & Export Service',
-          'manDaysBreakdown',
-          'Effort_Audit_Trail_24MD.csv',
-          '2026-11-10T14:20:00Z',
-          24
-        ),
-      ],
-      purchaseOrder: [
-        attach(
-          'proj-009',
-          'CR-2026-009',
-          'Compliance Audit Trail & Export Service',
-          'purchaseOrder',
-          'PO-2026-9088_Audit_Trail.pdf',
-          '2026-11-12T11:30:00Z'
-        ),
-      ],
-      sdDocument: [
-        attach(
-          'proj-009',
-          'CR-2026-009',
-          'Compliance Audit Trail & Export Service',
-          'sdDocument',
-          'SD_Audit_Trail_Signed_v1.0.pdf',
-          '2026-11-29T16:00:00Z'
-        ),
-      ],
-      sdStatus: 'Signed Off',
-      devKickOffDate: '2026-12-08',
-      developmentStatus: 'Not Started',
-      testCases: [],
-      uatStatus: 'Not Started',
-      remarks: 'SD formally signed off by Risk & IT Audit. Backend squad kicking off Sprint 1.',
-      createdAt: '2026-11-05T14:00:00Z',
-      updatedAt: '2026-12-06T17:00:00Z',
-    },
-    {
-      id: 'proj-008',
-      code: 'CR-2026-008',
-      name: 'Mobile App Biometric KYC Enhancement',
-      projectStatus: 'In Progress',
-      brdDocument: [
-        attach(
-          'proj-008',
-          'CR-2026-008',
-          'Mobile App Biometric KYC Enhancement',
-          'brdDocument',
-          'BRD_Biometric_KYC_v1.2.pdf',
-          '2026-10-30T11:15:00Z'
-        ),
-      ],
-      manDays: 40,
-      manDaysBreakdown: [
-        attach(
-          'proj-008',
-          'CR-2026-008',
-          'Mobile App Biometric KYC Enhancement',
-          'manDaysBreakdown',
-          'Effort_Biometric_KYC_40MD.csv',
-          '2026-10-31T09:00:00Z',
-          40
-        ),
-      ],
-      purchaseOrder: [
-        attach(
-          'proj-008',
-          'CR-2026-008',
-          'Mobile App Biometric KYC Enhancement',
-          'purchaseOrder',
-          'PO-2026-9045_Biometric_KYC.pdf',
-          '2026-11-01T10:00:00Z'
-        ),
-      ],
-      sdDocument: [
-        attach(
-          'proj-008',
-          'CR-2026-008',
-          'Mobile App Biometric KYC Enhancement',
-          'sdDocument',
-          'SD_Biometric_KYC_v0.9_Revised.pdf',
-          '2026-12-02T11:30:00Z'
-        ),
-        attach(
-          'proj-008',
-          'CR-2026-008',
-          'Mobile App Biometric KYC Enhancement',
-          'sdDocument',
-          'SD_Biometric_KYC_v0.8_Draft.pdf',
-          '2026-11-28T17:20:00Z'
-        ),
-      ],
-      sdStatus: 'In Review',
-      devKickOffDate: null,
-      developmentStatus: 'Not Started',
-      testCases: [],
-      uatStatus: 'Not Started',
-      remarks: 'SD v0.9 circulated to Architecture & Compliance. Minor feedback on token retention.',
-      createdAt: '2026-10-28T11:00:00Z',
-      updatedAt: '2026-12-04T09:50:00Z',
-    },
-    {
-      id: 'proj-007',
-      code: 'CR-2026-007',
-      name: 'HRMS Payroll Tax Slab Configuration CR',
-      projectStatus: 'In Progress',
-      brdDocument: [
-        attach(
-          'proj-007',
-          'CR-2026-007',
-          'HRMS Payroll Tax Slab Configuration CR',
-          'brdDocument',
-          'BRD_HRMS_Tax_Slabs_FY27.pdf',
-          '2026-10-22T09:30:00Z'
-        ),
-      ],
-      manDays: 12,
-      manDaysBreakdown: [
-        attach(
-          'proj-007',
-          'CR-2026-007',
-          'HRMS Payroll Tax Slab Configuration CR',
-          'manDaysBreakdown',
-          'Effort_HRMS_Tax_12MD.csv',
-          '2026-10-23T15:00:00Z',
-          12
-        ),
-      ],
-      purchaseOrder: [
-        attach(
-          'proj-007',
-          'CR-2026-007',
-          'HRMS Payroll Tax Slab Configuration CR',
-          'purchaseOrder',
-          'PO-2026-9031_HRMS_Tax.pdf',
-          '2026-10-24T09:45:00Z'
-        ),
-      ],
-      sdDocument: [
-        attach(
-          'proj-007',
-          'CR-2026-007',
-          'HRMS Payroll Tax Slab Configuration CR',
-          'sdDocument',
-          'SD_HRMS_Tax_Slab_v1.0.pdf',
-          '2026-11-04T10:30:00Z'
-        ),
-      ],
-      sdStatus: 'Signed Off',
-      devKickOffDate: '2026-11-10',
-      developmentStatus: 'Completed',
-      testCases: [
-        attach(
-          'proj-007',
-          'CR-2026-007',
-          'HRMS Payroll Tax Slab Configuration CR',
-          'testCases',
-          'TC_HRMS_Tax_Slabs_FY27.csv',
-          '2026-11-28T13:20:00Z'
-        ),
-      ],
-      uatStatus: 'In Progress',
-      remarks: 'Finance team validating 14 of 18 payroll edge cases. Target sign-off before mid-month run.',
-      createdAt: '2026-10-20T08:00:00Z',
-      updatedAt: '2026-12-07T09:15:00Z',
-    },
-    {
-      id: 'proj-006',
-      code: 'CR-2026-006',
-      name: 'CRM Lead Routing & SLA Escalation CR',
-      projectStatus: 'In Progress',
-      brdDocument: [
-        attach(
-          'proj-006',
-          'CR-2026-006',
-          'CRM Lead Routing & SLA Escalation CR',
-          'brdDocument',
-          'BRD_CRM_Lead_Routing_v1.0.pdf',
-          '2026-10-14T10:15:00Z'
-        ),
-      ],
-      manDays: 18,
-      manDaysBreakdown: [
-        attach(
-          'proj-006',
-          'CR-2026-006',
-          'CRM Lead Routing & SLA Escalation CR',
-          'manDaysBreakdown',
-          'Effort_CRM_Routing_18MD.csv',
-          '2026-10-16T11:00:00Z',
-          18
-        ),
-      ],
-      purchaseOrder: [
-        attach(
-          'proj-006',
-          'CR-2026-006',
-          'CRM Lead Routing & SLA Escalation CR',
-          'purchaseOrder',
-          'PO-2026-9011_CRM_Routing.pdf',
-          '2026-10-18T08:40:00Z'
-        ),
-      ],
-      sdDocument: [
-        attach(
-          'proj-006',
-          'CR-2026-006',
-          'CRM Lead Routing & SLA Escalation CR',
-          'sdDocument',
-          'SD_CRM_Lead_Routing_v1.0.pdf',
-          '2026-11-05T12:00:00Z'
-        ),
-      ],
-      sdStatus: 'Signed Off',
-      devKickOffDate: '2026-11-18',
-      developmentStatus: 'Code Review',
-      testCases: [
-        attach(
-          'proj-006',
-          'CR-2026-006',
-          'CRM Lead Routing & SLA Escalation CR',
-          'testCases',
-          'TC_CRM_SLA_Escalation.csv',
-          '2026-12-02T16:15:00Z'
-        ),
-      ],
-      uatStatus: 'Pending UAT',
-      remarks: 'PR peer review finishing this week; UAT kick-off scheduled with Sales Ops on Monday.',
-      createdAt: '2026-10-11T09:15:00Z',
-      updatedAt: '2026-12-06T10:30:00Z',
-    },
-    {
-      id: 'proj-005',
-      code: 'CR-2026-005',
-      name: 'ERP Invoice Reconciliation Automation',
-      projectStatus: 'In Progress',
-      brdDocument: [
-        attach(
-          'proj-005',
-          'CR-2026-005',
-          'ERP Invoice Reconciliation Automation',
-          'brdDocument',
-          'BRD_ERP_Invoice_Recon_v1.0.pdf',
-          '2026-09-28T09:40:00Z'
-        ),
-      ],
-      manDays: 28,
-      manDaysBreakdown: [
-        attach(
-          'proj-005',
-          'CR-2026-005',
-          'ERP Invoice Reconciliation Automation',
-          'manDaysBreakdown',
-          'Effort_ERP_Recon_28MD.csv',
-          '2026-09-30T14:00:00Z',
-          28
-        ),
-      ],
-      purchaseOrder: [
-        attach(
-          'proj-005',
-          'CR-2026-005',
-          'ERP Invoice Reconciliation Automation',
-          'purchaseOrder',
-          'PO-2026-8952_ERP_Recon.pdf',
-          '2026-10-02T11:05:00Z'
-        ),
-      ],
-      sdDocument: [
-        attach(
-          'proj-005',
-          'CR-2026-005',
-          'ERP Invoice Reconciliation Automation',
-          'sdDocument',
-          'SD_ERP_Invoice_Recon_v1.2.pdf',
-          '2026-10-20T15:10:00Z'
-        ),
-      ],
-      sdStatus: 'Signed Off',
-      devKickOffDate: '2026-11-02',
-      developmentStatus: 'In Progress',
-      testCases: [],
-      uatStatus: 'Not Started',
-      remarks: 'Sprint 2 underway (65% complete). QA drafting reconciliation edge-case test suite.',
-      createdAt: '2026-09-25T10:30:00Z',
-      updatedAt: '2026-12-05T14:00:00Z',
-    },
-    {
-      id: 'proj-004',
-      code: 'CR-2026-004',
-      name: 'Customer Portal SSO & MFA Rollout',
-      projectStatus: 'In Progress',
-      brdDocument: [
-        attach(
-          'proj-004',
-          'CR-2026-004',
-          'Customer Portal SSO & MFA Rollout',
-          'brdDocument',
-          'BRD_Portal_SSO_MFA_v1.3.pdf',
-          '2026-09-10T10:00:00Z'
-        ),
-      ],
-      manDays: 32,
-      manDaysBreakdown: [
-        attach(
-          'proj-004',
-          'CR-2026-004',
-          'Customer Portal SSO & MFA Rollout',
-          'manDaysBreakdown',
-          'Effort_Portal_SSO_32MD.csv',
-          '2026-09-12T12:15:00Z',
-          32
-        ),
-      ],
-      purchaseOrder: [
-        attach(
-          'proj-004',
-          'CR-2026-004',
-          'Customer Portal SSO & MFA Rollout',
-          'purchaseOrder',
-          'PO-2026-8904_Portal_SSO.pdf',
-          '2026-09-14T10:20:00Z'
-        ),
-      ],
-      sdDocument: [
-        attach(
-          'proj-004',
-          'CR-2026-004',
-          'Customer Portal SSO & MFA Rollout',
-          'sdDocument',
-          'SD_Portal_SSO_MFA_v1.4.pdf',
-          '2026-09-28T13:45:00Z'
-        ),
-      ],
-      sdStatus: 'Signed Off',
-      devKickOffDate: '2026-10-12',
-      developmentStatus: 'Completed',
-      testCases: [
-        attach(
-          'proj-004',
-          'CR-2026-004',
-          'Customer Portal SSO & MFA Rollout',
-          'testCases',
-          'TC_SSO_MFA_UAT_v2.csv',
-          '2026-12-01T15:30:00Z'
-        ),
-        attach(
-          'proj-004',
-          'CR-2026-004',
-          'Customer Portal SSO & MFA Rollout',
-          'testCases',
-          'TC_SSO_MFA_UAT_v1.csv',
-          '2026-11-26T09:10:00Z'
-        ),
-      ],
-      uatStatus: 'Pending UAT',
-      remarks: 'SIT passed. Staging environment handed over to InfoSec & business UAT testers.',
-      createdAt: '2026-09-05T09:00:00Z',
-      updatedAt: '2026-12-03T11:20:00Z',
-    },
-    {
-      id: 'proj-003',
-      code: 'CR-2026-003',
-      name: 'Vendor Self-Service Onboarding Portal',
-      projectStatus: 'On Hold',
-      brdDocument: [
-        attach(
-          'proj-003',
-          'CR-2026-003',
-          'Vendor Self-Service Onboarding Portal',
-          'brdDocument',
-          'BRD_Vendor_Portal_v1.0.pdf',
-          '2026-09-04T11:30:00Z'
-        ),
-      ],
-      manDays: 36,
-      manDaysBreakdown: [
-        attach(
-          'proj-003',
-          'CR-2026-003',
-          'Vendor Self-Service Onboarding Portal',
-          'manDaysBreakdown',
-          'Effort_Vendor_Portal_36MD.csv',
-          '2026-09-08T10:00:00Z',
-          36
-        ),
-      ],
-      purchaseOrder: [
-        attach(
-          'proj-003',
-          'CR-2026-003',
-          'Vendor Self-Service Onboarding Portal',
-          'purchaseOrder',
-          'PO-2026-8890_Vendor_Portal.pdf',
-          '2026-09-10T10:15:00Z'
-        ),
-      ],
-      sdDocument: [
-        attach(
-          'proj-003',
-          'CR-2026-003',
-          'Vendor Self-Service Onboarding Portal',
-          'sdDocument',
-          'SD_Vendor_Portal_v1.1.pdf',
-          '2026-10-03T14:00:00Z'
-        ),
-      ],
-      sdStatus: 'In Review',
-      devKickOffDate: null,
-      developmentStatus: 'On Hold',
-      testCases: [],
-      uatStatus: 'Not Started',
-      remarks: 'Paused pending Q1 procurement policy revision and ERP vendor master schema freeze.',
-      createdAt: '2026-09-02T09:00:00Z',
-      updatedAt: '2026-11-20T16:30:00Z',
-    },
-    {
-      id: 'proj-002',
-      code: 'CR-2026-002',
-      name: 'Legacy Reporting Server Decommission',
-      projectStatus: 'Completed',
-      brdDocument: [
-        attach(
-          'proj-002',
-          'CR-2026-002',
-          'Legacy Reporting Server Decommission',
+          'cr-erp-001',
+          'Enterprise Core',
+          'ERP-CR-001',
+          'Legacy SSRS Reporting Server Decommission',
           'brdDocument',
           'BRD_Reporting_Decomm_v1.0.pdf',
           '2026-08-03T09:20:00Z'
@@ -731,9 +899,10 @@ export function buildSampleSeedData(): SampleSeedBundle {
       manDays: 20,
       manDaysBreakdown: [
         attach(
-          'proj-002',
-          'CR-2026-002',
-          'Legacy Reporting Server Decommission',
+          'cr-erp-001',
+          'Enterprise Core',
+          'ERP-CR-001',
+          'Legacy SSRS Reporting Server Decommission',
           'manDaysBreakdown',
           'Effort_Report_Decomm_20MD.csv',
           '2026-08-04T15:00:00Z',
@@ -742,19 +911,21 @@ export function buildSampleSeedData(): SampleSeedBundle {
       ],
       purchaseOrder: [
         attach(
-          'proj-002',
-          'CR-2026-002',
-          'Legacy Reporting Server Decommission',
+          'cr-erp-001',
+          'Enterprise Core',
+          'ERP-CR-001',
+          'Legacy SSRS Reporting Server Decommission',
           'purchaseOrder',
-          'PO-2026-8812_Report_Decomm.pdf',
+          'PO-ERP-8812_Report_Decomm.pdf',
           '2026-08-05T11:00:00Z'
         ),
       ],
       sdDocument: [
         attach(
-          'proj-002',
-          'CR-2026-002',
-          'Legacy Reporting Server Decommission',
+          'cr-erp-001',
+          'Enterprise Core',
+          'ERP-CR-001',
+          'Legacy SSRS Reporting Server Decommission',
           'sdDocument',
           'SD_Report_Decommission_v1.3.pdf',
           '2026-08-21T15:30:00Z'
@@ -765,9 +936,10 @@ export function buildSampleSeedData(): SampleSeedBundle {
       developmentStatus: 'Completed',
       testCases: [
         attach(
-          'proj-002',
-          'CR-2026-002',
-          'Legacy Reporting Server Decommission',
+          'cr-erp-001',
+          'Enterprise Core',
+          'ERP-CR-001',
+          'Legacy SSRS Reporting Server Decommission',
           'testCases',
           'TC_Report_Migration_Signoff.csv',
           '2026-10-14T10:00:00Z'
@@ -778,88 +950,7 @@ export function buildSampleSeedData(): SampleSeedBundle {
       createdAt: '2026-08-01T09:30:00Z',
       updatedAt: '2026-11-03T14:25:00Z',
     },
-    {
-      id: 'proj-001',
-      code: 'CR-2026-001',
-      name: 'Core Banking API Gateway Migration',
-      projectStatus: 'Completed',
-      brdDocument: [
-        attach(
-          'proj-001',
-          'CR-2026-001',
-          'Core Banking API Gateway Migration',
-          'brdDocument',
-          'BRD_API_Gateway_v2.0_Final.pdf',
-          '2026-07-15T10:00:00Z'
-        ),
-        attach(
-          'proj-001',
-          'CR-2026-001',
-          'Core Banking API Gateway Migration',
-          'brdDocument',
-          'BRD_API_Gateway_v1.0.pdf',
-          '2026-07-11T09:00:00Z'
-        ),
-      ],
-      manDays: 45,
-      manDaysBreakdown: [
-        attach(
-          'proj-001',
-          'CR-2026-001',
-          'Core Banking API Gateway Migration',
-          'manDaysBreakdown',
-          'Effort_API_Gateway_45MD_Final.csv',
-          '2026-07-16T14:15:00Z',
-          45
-        ),
-      ],
-      purchaseOrder: [
-        attach(
-          'proj-001',
-          'CR-2026-001',
-          'Core Banking API Gateway Migration',
-          'purchaseOrder',
-          'PO-2026-8841_API_Gateway.pdf',
-          '2026-07-18T09:15:00Z'
-        ),
-      ],
-      sdDocument: [
-        attach(
-          'proj-001',
-          'CR-2026-001',
-          'Core Banking API Gateway Migration',
-          'sdDocument',
-          'SD_CR-2026-001_Gateway_v2.1.pdf',
-          '2026-07-29T14:30:00Z'
-        ),
-        attach(
-          'proj-001',
-          'CR-2026-001',
-          'Core Banking API Gateway Migration',
-          'sdDocument',
-          'SD_CR-2026-001_Gateway_v1.0.pdf',
-          '2026-07-22T11:20:00Z'
-        ),
-      ],
-      sdStatus: 'Signed Off',
-      devKickOffDate: '2026-08-10',
-      developmentStatus: 'Completed',
-      testCases: [
-        attach(
-          'proj-001',
-          'CR-2026-001',
-          'Core Banking API Gateway Migration',
-          'testCases',
-          'UAT_TestCases_API_Gateway.csv',
-          '2026-09-22T11:00:00Z'
-        ),
-      ],
-      uatStatus: 'Signed Off',
-      remarks: 'Deployed to production on 08 Oct. Post-release hypercare completed with zero P1 defects.',
-      createdAt: '2026-07-10T08:00:00Z',
-      updatedAt: '2026-10-12T16:40:00Z',
-    },
   ];
 
-  return { projects, documents };
+  return { projectBuckets, crs, documents };
 }

@@ -1,22 +1,26 @@
 import { Injectable, computed, inject, signal } from '@angular/core';
 import {
   ALL_DOCUMENT_CATEGORIES,
+  ChangeRequestRecord,
+  CrFormValue,
+  CrStatus,
   DashboardStats,
   DocumentAttachmentMeta,
   DocumentCategory,
-  ProjectFormValue,
-  ProjectRecord,
+  ProjectBucket,
+  ProjectSummaryRow,
   StoredDocumentRecord,
   TrackerFilterPreset,
+  computeCrStats,
   isPendingSdSignOff,
   isPendingUat,
 } from '../models/project.model';
 import { IndexedDbService } from './indexed-db.service';
 import { buildSampleSeedData } from '../data/sample-projects';
 
-const SEEDED_META_KEY = 'sample_data_seeded_v2';
+const SEEDED_META_KEY = 'hierarchy_seeded_v3';
 
-function sortMostRecentFirst(list: ProjectRecord[]): ProjectRecord[] {
+function sortMostRecentFirst(list: ChangeRequestRecord[]): ChangeRequestRecord[] {
   return [...list].sort((a, b) => {
     const byCreated = b.createdAt.localeCompare(a.createdAt);
     if (byCreated !== 0) return byCreated;
@@ -34,22 +38,22 @@ function normalizeDocField(
   return [raw];
 }
 
-function normalizeProjectRecord(raw: Record<string, unknown>): {
-  record: ProjectRecord;
-  migrated: boolean;
-} {
-  const needsMigration =
-    !Array.isArray(raw['brdDocument']) ||
-    !Array.isArray(raw['manDaysBreakdown']) ||
-    !Array.isArray(raw['purchaseOrder']) ||
-    !Array.isArray(raw['sdDocument']) ||
-    !Array.isArray(raw['testCases']);
-
-  const record: ProjectRecord = {
-    ...(raw as unknown as ProjectRecord),
+function normalizeCrRecord(
+  raw: Record<string, unknown>,
+  fallbackProjectId: string
+): ChangeRequestRecord {
+  const status = (raw['crStatus'] ?? raw['projectStatus'] ?? 'Not Started') as CrStatus;
+  return {
+    id: String(raw['id']),
+    projectId: String(raw['projectId'] || fallbackProjectId),
+    code: String(raw['code'] ?? 'CR-001'),
+    name: String(raw['name'] ?? 'Untitled CR'),
+    crStatus: status,
     brdDocument: normalizeDocField(
       raw['brdDocument'] as DocumentAttachmentMeta | DocumentAttachmentMeta[] | null | undefined
     ),
+    manDays:
+      raw['manDays'] !== null && raw['manDays'] !== undefined ? Number(raw['manDays']) : null,
     manDaysBreakdown: normalizeDocField(
       raw['manDaysBreakdown'] as DocumentAttachmentMeta | DocumentAttachmentMeta[] | null | undefined
     ),
@@ -59,97 +63,89 @@ function normalizeProjectRecord(raw: Record<string, unknown>): {
     sdDocument: normalizeDocField(
       raw['sdDocument'] as DocumentAttachmentMeta | DocumentAttachmentMeta[] | null | undefined
     ),
+    sdStatus: (raw['sdStatus'] as ChangeRequestRecord['sdStatus']) ?? 'Not Started',
+    devKickOffDate: (raw['devKickOffDate'] as string | null) ?? null,
+    developmentStatus:
+      (raw['developmentStatus'] as ChangeRequestRecord['developmentStatus']) ?? 'Not Started',
     testCases: normalizeDocField(
       raw['testCases'] as DocumentAttachmentMeta | DocumentAttachmentMeta[] | null | undefined
     ),
+    uatStatus: (raw['uatStatus'] as ChangeRequestRecord['uatStatus']) ?? 'Not Started',
+    remarks: String(raw['remarks'] ?? ''),
+    createdAt: String(raw['createdAt'] ?? new Date().toISOString()),
+    updatedAt: String(raw['updatedAt'] ?? new Date().toISOString()),
   };
-
-  return { record, migrated: needsMigration };
 }
 
 @Injectable({ providedIn: 'root' })
 export class ProjectStoreService {
   private readonly db = inject(IndexedDbService);
 
-  private readonly _projects = signal<ProjectRecord[]>([]);
+  private readonly _projectBuckets = signal<ProjectBucket[]>([]);
+  private readonly _crs = signal<ChangeRequestRecord[]>([]);
+  private readonly _activeProjectTabId = signal<string | 'ALL'>('ALL');
   private readonly _loading = signal<boolean>(true);
   private readonly _error = signal<string | null>(null);
   private readonly _pendingFilterPreset = signal<TrackerFilterPreset | null>(null);
 
-  readonly projects = this._projects.asReadonly();
+  readonly projectBuckets = this._projectBuckets.asReadonly();
+  readonly crs = this._crs.asReadonly();
+  readonly activeProjectTabId = this._activeProjectTabId.asReadonly();
   readonly loading = this._loading.asReadonly();
   readonly error = this._error.asReadonly();
   readonly pendingFilterPreset = this._pendingFilterPreset.asReadonly();
 
-  readonly dashboardStats = computed<DashboardStats>(() => {
-    const list = this._projects();
-    let inProgress = 0;
-    let completed = 0;
-    let onHold = 0;
-    let notStarted = 0;
-    let cancelled = 0;
-    let pendingSdSignOff = 0;
-    let pendingUat = 0;
-    let totalManDays = 0;
-    let inProgressManDays = 0;
-    let completedManDays = 0;
-    let brdAttachedCount = 0;
-    let manDaysDocAttachedCount = 0;
-    let poAttachedCount = 0;
-    let sdAttachedCount = 0;
-    let testCasesAttachedCount = 0;
+  /** Unified Portfolio Dashboard KPIs across ALL Projects and CRs */
+  readonly dashboardStats = computed<DashboardStats>(() =>
+    computeCrStats(this._crs(), this._projectBuckets().length)
+  );
 
-    for (const p of list) {
-      const md = p.manDays ?? 0;
-      totalManDays += md;
+  /** CR count per Project Bucket for fast tab badge lookup */
+  readonly crCountByProject = computed<Record<string, number>>(() => {
+    const counts: Record<string, number> = {};
+    for (const bucket of this._projectBuckets()) {
+      counts[bucket.id] = 0;
+    }
+    for (const cr of this._crs()) {
+      counts[cr.projectId] = (counts[cr.projectId] ?? 0) + 1;
+    }
+    return counts;
+  });
 
-      switch (p.projectStatus) {
-        case 'In Progress':
-          inProgress++;
-          inProgressManDays += md;
-          break;
-        case 'Completed':
-          completed++;
-          completedManDays += md;
-          break;
-        case 'On Hold':
-          onHold++;
-          break;
-        case 'Not Started':
-          notStarted++;
-          break;
-        case 'Cancelled':
-          cancelled++;
-          break;
+  /** Per-project summary rows for the unified Dashboard */
+  readonly projectSummaries = computed<ProjectSummaryRow[]>(() => {
+    const buckets = this._projectBuckets();
+    const allCrs = this._crs();
+
+    return buckets.map((project) => {
+      const bucketCrs = allCrs.filter((c) => c.projectId === project.id);
+      let inProgress = 0;
+      let completed = 0;
+      let onHold = 0;
+      let pendingSdSignOff = 0;
+      let pendingUat = 0;
+      let totalManDays = 0;
+
+      for (const cr of bucketCrs) {
+        totalManDays += cr.manDays ?? 0;
+        if (cr.crStatus === 'In Progress') inProgress++;
+        else if (cr.crStatus === 'Completed') completed++;
+        else if (cr.crStatus === 'On Hold') onHold++;
+        if (isPendingSdSignOff(cr)) pendingSdSignOff++;
+        if (isPendingUat(cr)) pendingUat++;
       }
 
-      if (isPendingSdSignOff(p)) pendingSdSignOff++;
-      if (isPendingUat(p)) pendingUat++;
-      if (p.brdDocument.length > 0) brdAttachedCount++;
-      if (p.manDaysBreakdown.length > 0) manDaysDocAttachedCount++;
-      if (p.purchaseOrder.length > 0) poAttachedCount++;
-      if (p.sdDocument.length > 0) sdAttachedCount++;
-      if (p.testCases.length > 0) testCasesAttachedCount++;
-    }
-
-    return {
-      totalProjects: list.length,
-      inProgress,
-      completed,
-      onHold,
-      notStarted,
-      cancelled,
-      pendingSdSignOff,
-      pendingUat,
-      totalManDays,
-      inProgressManDays,
-      completedManDays,
-      brdAttachedCount,
-      manDaysDocAttachedCount,
-      poAttachedCount,
-      sdAttachedCount,
-      testCasesAttachedCount,
-    };
+      return {
+        project,
+        totalCrs: bucketCrs.length,
+        inProgress,
+        completed,
+        onHold,
+        pendingSdSignOff,
+        pendingUat,
+        totalManDays,
+      };
+    });
   });
 
   private initPromise: Promise<void> | null = null;
@@ -167,40 +163,70 @@ export class ProjectStoreService {
     this._loading.set(true);
     this._error.set(null);
     try {
-      const seededV2 = await this.db.getMeta<boolean>(SEEDED_META_KEY);
-      const rawProjects = (await this.db.getAllProjects()) as unknown as Record<string, unknown>[];
+      const seededV3 = await this.db.getMeta<boolean>(SEEDED_META_KEY);
+      let buckets = await this.db.getAllProjectBuckets();
+      const rawCrs = (await this.db.getAllCrs()) as unknown as Record<string, unknown>[];
 
-      if (!seededV2 && rawProjects.length === 0) {
+      if (!seededV3) {
+        // Detect if user had any custom CRs created in earlier prototype versions
+        const customLegacyCrs = rawCrs.filter((r) => {
+          const id = String(r['id'] ?? '');
+          return id.length > 0 && !/^proj-0\d{2}$/.test(id);
+        });
+
+        await this.db.clearAll();
         const bundle = buildSampleSeedData();
-        await this.db.saveProjectsBulk(bundle.projects);
+
+        if (customLegacyCrs.length > 0) {
+          const now = new Date().toISOString();
+          const legacyBucket: ProjectBucket = {
+            id: 'bucket-custom',
+            name: 'General',
+            code: 'GEN',
+            description: 'Previously saved CR records migrated from earlier version',
+            createdAt: now,
+            updatedAt: now,
+          };
+          bundle.projectBuckets.unshift(legacyBucket);
+          const migratedCustom = customLegacyCrs.map((raw) =>
+            normalizeCrRecord(raw, legacyBucket.id)
+          );
+          bundle.crs.unshift(...migratedCustom);
+        }
+
+        await this.db.saveProjectBucketsBulk(bundle.projectBuckets);
+        await this.db.saveCrsBulk(bundle.crs);
         await this.db.saveDocumentsBulk(bundle.documents);
         await this.db.setMeta(SEEDED_META_KEY, true);
-        this._projects.set(sortMostRecentFirst(bundle.projects));
+
+        buckets = bundle.projectBuckets;
+        this._projectBuckets.set(buckets);
+        this._crs.set(sortMostRecentFirst(bundle.crs));
+        this._activeProjectTabId.set(buckets[0]?.id ?? 'ALL');
         return;
       }
 
-      const normalized: ProjectRecord[] = [];
-      const toPersist: ProjectRecord[] = [];
-      for (const raw of rawProjects) {
-        const { record, migrated } = normalizeProjectRecord(raw);
-        normalized.push(record);
-        if (migrated) toPersist.push(record);
-      }
+      buckets.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+      const fallbackBucketId = buckets[0]?.id ?? '';
+      const normalizedCrs = rawCrs.map((raw) => normalizeCrRecord(raw, fallbackBucketId));
 
-      if (toPersist.length > 0) {
-        await this.db.saveProjectsBulk(toPersist);
-      }
-      if (!seededV2) {
-        await this.db.setMeta(SEEDED_META_KEY, true);
-      }
+      this._projectBuckets.set(buckets);
+      this._crs.set(sortMostRecentFirst(normalizedCrs));
 
-      this._projects.set(sortMostRecentFirst(normalized));
+      const currentTab = this._activeProjectTabId();
+      if (currentTab === 'ALL' && buckets.length > 0) {
+        this._activeProjectTabId.set(buckets[0].id);
+      }
     } catch (err) {
       console.error('Failed to initialize IndexedDB store', err);
       this._error.set('Could not access local IndexedDB storage.');
     } finally {
       this._loading.set(false);
     }
+  }
+
+  setActiveProjectTab(projectId: string | 'ALL'): void {
+    this._activeProjectTabId.set(projectId);
   }
 
   setPendingFilterPreset(preset: TrackerFilterPreset | null): void {
@@ -213,17 +239,29 @@ export class ProjectStoreService {
     return preset;
   }
 
-  getProjectById(id: string): ProjectRecord | undefined {
-    return this._projects().find((p) => p.id === id);
+  getProjectBucketById(id: string): ProjectBucket | undefined {
+    return this._projectBuckets().find((p) => p.id === id);
   }
 
-  generateNextCode(): string {
-    const year = new Date().getFullYear();
-    const prefix = `CR-${year}-`;
+  getProjectName(projectId: string): string {
+    return this.getProjectBucketById(projectId)?.name ?? 'Unassigned';
+  }
+
+  getCrById(id: string): ChangeRequestRecord | undefined {
+    return this._crs().find((c) => c.id === id);
+  }
+
+  generateNextCrCode(projectId?: string): string {
+    const bucket = projectId ? this.getProjectBucketById(projectId) : undefined;
+    const prefix = bucket ? `${bucket.code.toUpperCase()}-CR-` : 'CR-';
     let maxNum = 0;
 
-    for (const p of this._projects()) {
-      const match = p.code.match(/(\d+)$/);
+    const relevant = projectId
+      ? this._crs().filter((c) => c.projectId === projectId)
+      : this._crs();
+
+    for (const cr of relevant) {
+      const match = cr.code.match(/(\d+)$/);
       if (match) {
         const parsed = parseInt(match[1], 10);
         if (parsed > maxNum) maxNum = parsed;
@@ -233,18 +271,88 @@ export class ProjectStoreService {
     return `${prefix}${String(maxNum + 1).padStart(3, '0')}`;
   }
 
-  async createProject(
-    formValue: ProjectFormValue,
-    stagedFiles?: Partial<Record<DocumentCategory, File[]>>
-  ): Promise<ProjectRecord> {
-    const now = new Date().toISOString();
-    const id = `proj-${crypto.randomUUID()}`;
+  // --- Project Bucket CRUD ---
 
-    const project: ProjectRecord = {
+  async createProjectBucket(input: {
+    name: string;
+    code: string;
+    description: string;
+  }): Promise<ProjectBucket> {
+    const now = new Date().toISOString();
+    const cleanedName = input.name.trim();
+    const cleanedCode =
+      input.code.trim().toUpperCase() ||
+      cleanedName
+        .replace(/[^A-Za-z0-9]/g, '')
+        .slice(0, 6)
+        .toUpperCase() ||
+      'PRJ';
+
+    const bucket: ProjectBucket = {
+      id: `bucket-${crypto.randomUUID()}`,
+      name: cleanedName,
+      code: cleanedCode,
+      description: input.description.trim(),
+      createdAt: now,
+      updatedAt: now,
+    };
+
+    await this.db.saveProjectBucket(bucket);
+    this._projectBuckets.update((list) => [...list, bucket]);
+    this._activeProjectTabId.set(bucket.id);
+    return bucket;
+  }
+
+  async updateProjectBucket(
+    projectId: string,
+    patch: { name: string; code: string; description: string }
+  ): Promise<ProjectBucket | null> {
+    const existing = this.getProjectBucketById(projectId);
+    if (!existing) return null;
+
+    const updated: ProjectBucket = {
+      ...existing,
+      name: patch.name.trim(),
+      code: patch.code.trim().toUpperCase() || existing.code,
+      description: patch.description.trim(),
+      updatedAt: new Date().toISOString(),
+    };
+
+    await this.db.saveProjectBucket(updated);
+    this._projectBuckets.update((list) => list.map((b) => (b.id === projectId ? updated : b)));
+    return updated;
+  }
+
+  async deleteProjectBucket(projectId: string): Promise<void> {
+    const childCrIds = this._crs()
+      .filter((c) => c.projectId === projectId)
+      .map((c) => c.id);
+
+    await this.db.deleteProjectBucket(projectId, childCrIds);
+    this._projectBuckets.update((list) => list.filter((b) => b.id !== projectId));
+    this._crs.update((list) => list.filter((c) => c.projectId !== projectId));
+
+    if (this._activeProjectTabId() === projectId) {
+      const remaining = this._projectBuckets();
+      this._activeProjectTabId.set(remaining[0]?.id ?? 'ALL');
+    }
+  }
+
+  // --- Change Request CRUD ---
+
+  async createCr(
+    formValue: CrFormValue,
+    stagedFiles?: Partial<Record<DocumentCategory, File[]>>
+  ): Promise<ChangeRequestRecord> {
+    const now = new Date().toISOString();
+    const id = `cr-${crypto.randomUUID()}`;
+
+    const cr: ChangeRequestRecord = {
       id,
-      code: formValue.code.trim() || this.generateNextCode(),
+      projectId: formValue.projectId,
+      code: formValue.code.trim() || this.generateNextCrCode(formValue.projectId),
       name: formValue.name.trim(),
-      projectStatus: formValue.projectStatus,
+      crStatus: formValue.crStatus,
       brdDocument: [],
       manDays:
         formValue.manDays !== null && formValue.manDays !== undefined
@@ -271,25 +379,26 @@ export class ProjectStoreService {
         await this.db.saveDocument(storedDoc);
         metas.unshift(this.extractMeta(storedDoc));
       }
-      project[category] = metas;
+      cr[category] = metas;
     }
 
-    await this.db.saveProject(project);
-    this._projects.update((list) => sortMostRecentFirst([project, ...list]));
-    return project;
+    await this.db.saveCr(cr);
+    this._crs.update((list) => sortMostRecentFirst([cr, ...list]));
+    this._activeProjectTabId.set(cr.projectId);
+    return cr;
   }
 
-  async updateProject(
-    projectId: string,
-    patch: Partial<ProjectRecord>,
+  async updateCr(
+    crId: string,
+    patch: Partial<ChangeRequestRecord>,
     stagedAdds?: Partial<Record<DocumentCategory, File[]>>,
     stagedRemovals?: Partial<Record<DocumentCategory, string[]>>
-  ): Promise<ProjectRecord | null> {
-    const existing = this.getProjectById(projectId);
+  ): Promise<ChangeRequestRecord | null> {
+    const existing = this.getCrById(crId);
     if (!existing) return null;
 
     const now = new Date().toISOString();
-    const updated: ProjectRecord = {
+    const updated: ChangeRequestRecord = {
       ...existing,
       ...patch,
       id: existing.id,
@@ -311,7 +420,7 @@ export class ProjectStoreService {
 
       const newFiles = stagedAdds?.[category] ?? [];
       for (const file of newFiles) {
-        const storedDoc = this.buildStoredDocument(projectId, category, file, now);
+        const storedDoc = this.buildStoredDocument(crId, category, file, now);
         await this.db.saveDocument(storedDoc);
         docs.unshift(this.extractMeta(storedDoc));
       }
@@ -319,52 +428,32 @@ export class ProjectStoreService {
       updated[category] = docs;
     }
 
-    await this.db.saveProject(updated);
-    this._projects.update((list) => list.map((p) => (p.id === projectId ? updated : p)));
+    await this.db.saveCr(updated);
+    this._crs.update((list) => list.map((c) => (c.id === crId ? updated : c)));
     return updated;
   }
 
-  async deleteProject(projectId: string): Promise<void> {
-    await this.db.deleteProject(projectId);
-    this._projects.update((list) => list.filter((p) => p.id !== projectId));
+  async deleteCr(crId: string): Promise<void> {
+    await this.db.deleteCr(crId);
+    this._crs.update((list) => list.filter((c) => c.id !== crId));
   }
 
   async uploadDocuments(
-    projectId: string,
+    crId: string,
     category: DocumentCategory,
     files: File[]
   ): Promise<DocumentAttachmentMeta[]> {
     if (files.length === 0) return [];
-    const updated = await this.updateProject(projectId, {}, { [category]: files });
+    const updated = await this.updateCr(crId, {}, { [category]: files });
     return updated ? updated[category] : [];
   }
 
-  async replaceDocument(
-    projectId: string,
-    category: DocumentCategory,
-    oldDocId: string,
-    file: File
-  ): Promise<DocumentAttachmentMeta | null> {
-    const existing = this.getProjectById(projectId);
-    if (!existing) return null;
-
-    const now = new Date().toISOString();
-    const storedDoc = this.buildStoredDocument(projectId, category, file, now);
-    await this.db.saveDocument(storedDoc);
-    await this.db.deleteDocument(oldDocId);
-
-    const newMeta = this.extractMeta(storedDoc);
-    const updatedDocs = existing[category].map((d) => (d.id === oldDocId ? newMeta : d));
-    await this.updateProject(projectId, { [category]: updatedDocs });
-    return newMeta;
-  }
-
   async removeDocument(
-    projectId: string,
+    crId: string,
     category: DocumentCategory,
     docId: string
   ): Promise<void> {
-    await this.updateProject(projectId, {}, undefined, { [category]: [docId] });
+    await this.updateCr(crId, {}, undefined, { [category]: [docId] });
   }
 
   async getDocumentRecord(docId: string): Promise<StoredDocumentRecord | undefined> {
@@ -391,24 +480,27 @@ export class ProjectStoreService {
     try {
       await this.db.clearAll();
       const bundle = buildSampleSeedData();
-      await this.db.saveProjectsBulk(bundle.projects);
+      await this.db.saveProjectBucketsBulk(bundle.projectBuckets);
+      await this.db.saveCrsBulk(bundle.crs);
       await this.db.saveDocumentsBulk(bundle.documents);
       await this.db.setMeta(SEEDED_META_KEY, true);
-      this._projects.set(sortMostRecentFirst(bundle.projects));
+      this._projectBuckets.set(bundle.projectBuckets);
+      this._crs.set(sortMostRecentFirst(bundle.crs));
+      this._activeProjectTabId.set(bundle.projectBuckets[0]?.id ?? 'ALL');
     } finally {
       this._loading.set(false);
     }
   }
 
   private buildStoredDocument(
-    projectId: string,
+    crId: string,
     category: DocumentCategory,
     file: File,
     uploadedAt: string
   ): StoredDocumentRecord {
     return {
       id: `doc-${crypto.randomUUID()}`,
-      projectId,
+      crId,
       category,
       fileName: file.name,
       mimeType: file.type || this.inferMimeType(file.name),

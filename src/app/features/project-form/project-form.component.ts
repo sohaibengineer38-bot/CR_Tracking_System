@@ -14,15 +14,15 @@ import { MatTooltipModule } from '@angular/material/tooltip';
 import {
   ACCEPTED_DOCUMENT_TYPES,
   ALL_DOCUMENT_CATEGORIES,
+  CR_STATUS_OPTIONS,
+  ChangeRequestRecord,
+  CrFormValue,
+  CrStatus,
   DEVELOPMENT_STATUS_OPTIONS,
   DOCUMENT_CATEGORY_LABELS,
   DevelopmentStatus,
   DocumentAttachmentMeta,
   DocumentCategory,
-  PROJECT_STATUS_OPTIONS,
-  ProjectFormValue,
-  ProjectRecord,
-  ProjectStatus,
   SD_STATUS_OPTIONS,
   SdStatus,
   UAT_STATUS_OPTIONS,
@@ -34,6 +34,11 @@ import {
   DocumentPreviewDialogComponent,
   DocumentPreviewDialogData,
 } from '../../shared/components/document-preview-dialog/document-preview-dialog.component';
+import {
+  ProjectBucketDialogComponent,
+  ProjectBucketDialogData,
+  ProjectBucketDialogResult,
+} from '../../shared/components/project-bucket-dialog/project-bucket-dialog.component';
 
 interface DocumentSlotState {
   existing: DocumentAttachmentMeta[];
@@ -74,11 +79,11 @@ export class ProjectFormComponent implements OnInit {
   private readonly fb = inject(FormBuilder);
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
-  private readonly store = inject(ProjectStoreService);
+  protected readonly store = inject(ProjectStoreService);
   private readonly dialog = inject(MatDialog);
   private readonly snackBar = inject(MatSnackBar);
 
-  protected readonly projectStatusOptions = PROJECT_STATUS_OPTIONS;
+  protected readonly crStatusOptions = CR_STATUS_OPTIONS;
   protected readonly sdStatusOptions = SD_STATUS_OPTIONS;
   protected readonly devStatusOptions = DEVELOPMENT_STATUS_OPTIONS;
   protected readonly uatStatusOptions = UAT_STATUS_OPTIONS;
@@ -90,7 +95,8 @@ export class ProjectFormComponent implements OnInit {
   protected readonly isEditMode = signal<boolean>(false);
   protected readonly saving = signal<boolean>(false);
   protected readonly notFound = signal<boolean>(false);
-  protected editingProject: ProjectRecord | null = null;
+  protected editingCr: ChangeRequestRecord | null = null;
+  private codeManuallyEdited = false;
 
   protected readonly docSlots = signal<Record<DocumentCategory, DocumentSlotState>>({
     brdDocument: { existing: [], stagedFiles: [], removedIds: [] },
@@ -101,9 +107,10 @@ export class ProjectFormComponent implements OnInit {
   });
 
   protected readonly form = this.fb.group({
+    projectId: ['', [Validators.required]],
     code: ['', [Validators.required, Validators.maxLength(30)]],
     name: ['', [Validators.required, Validators.minLength(3), Validators.maxLength(160)]],
-    projectStatus: ['Not Started' as ProjectStatus, Validators.required],
+    crStatus: ['Not Started' as CrStatus, Validators.required],
     manDays: [null as number | null, [Validators.min(0), Validators.max(10000)]],
     sdStatus: ['Not Started' as SdStatus, Validators.required],
     devKickOffDate: [null as Date | null],
@@ -114,21 +121,30 @@ export class ProjectFormComponent implements OnInit {
 
   async ngOnInit(): Promise<void> {
     await this.store.initialize();
+
+    this.form.controls.code.valueChanges.subscribe(() => {
+      if (this.form.controls.code.dirty) {
+        this.codeManuallyEdited = true;
+      }
+    });
+
     const id = this.route.snapshot.paramMap.get('id');
 
     if (id) {
-      const record = this.store.getProjectById(id);
+      const record = this.store.getCrById(id);
       if (!record) {
         this.notFound.set(true);
         return;
       }
       this.isEditMode.set(true);
-      this.editingProject = record;
+      this.editingCr = record;
+      this.codeManuallyEdited = true;
 
       this.form.patchValue({
+        projectId: record.projectId,
         code: record.code,
         name: record.name,
-        projectStatus: record.projectStatus,
+        crStatus: record.crStatus,
         manDays: record.manDays,
         sdStatus: record.sdStatus,
         devKickOffDate: this.parseIsoDate(record.devKickOffDate),
@@ -149,8 +165,48 @@ export class ProjectFormComponent implements OnInit {
         testCases: { existing: [...record.testCases], stagedFiles: [], removedIds: [] },
       });
     } else {
-      this.form.patchValue({ code: this.store.generateNextCode() });
+      const queryProjectId = this.route.snapshot.queryParamMap.get('projectId');
+      const activeTab = this.store.activeProjectTabId();
+      const defaultProjectId =
+        (queryProjectId && this.store.getProjectBucketById(queryProjectId)?.id) ||
+        (activeTab !== 'ALL' && this.store.getProjectBucketById(activeTab)?.id) ||
+        this.store.projectBuckets()[0]?.id ||
+        '';
+
+      this.form.patchValue({
+        projectId: defaultProjectId,
+        code: this.store.generateNextCrCode(defaultProjectId),
+      });
     }
+  }
+
+  protected onProjectChanged(projectId: string): void {
+    if (!this.isEditMode() && !this.codeManuallyEdited && projectId) {
+      this.form.controls.code.setValue(this.store.generateNextCrCode(projectId), {
+        emitEvent: false,
+      });
+    }
+  }
+
+  protected openAddProjectBucket(): void {
+    const ref = this.dialog.open(ProjectBucketDialogComponent, {
+      data: { mode: 'create' } satisfies ProjectBucketDialogData,
+      panelClass: 'enterprise-dialog',
+    });
+
+    ref.afterClosed().subscribe(async (result?: ProjectBucketDialogResult) => {
+      if (result) {
+        const created = await this.store.createProjectBucket(result);
+        this.form.controls.projectId.setValue(created.id);
+        this.onProjectChanged(created.id);
+        this.snackBar.open(`Created project "${created.name}"`, undefined, {
+          duration: 2200,
+          horizontalPosition: 'right',
+          verticalPosition: 'bottom',
+          panelClass: 'app-snackbar-success',
+        });
+      }
+    });
   }
 
   protected onFilesSelected(category: DocumentCategory, event: Event): void {
@@ -235,7 +291,7 @@ export class ProjectFormComponent implements OnInit {
   }
 
   protected previewSlotFile(category: DocumentCategory, item: DisplaySlotFile): void {
-    const projectLabel = this.form.value.name?.trim() || 'New Project';
+    const crLabel = this.form.value.name?.trim() || 'New CR';
 
     if (item.isStaged && item.stagedIndex !== undefined) {
       const file = this.docSlots()[category].stagedFiles[item.stagedIndex];
@@ -251,7 +307,7 @@ export class ProjectFormComponent implements OnInit {
       this.dialog.open(DocumentPreviewDialogComponent, {
         data: {
           meta: tempMeta,
-          projectName: projectLabel,
+          crName: crLabel,
           directFile: file,
         } satisfies DocumentPreviewDialogData,
         panelClass: 'enterprise-dialog',
@@ -265,8 +321,8 @@ export class ProjectFormComponent implements OnInit {
         data: {
           meta: item.existingMeta,
           allVersions: activeExisting,
-          projectName: projectLabel,
-          projectId: this.editingProject?.id,
+          crName: crLabel,
+          crId: this.editingCr?.id,
           allowAddVersion: false,
         } satisfies DocumentPreviewDialogData,
         panelClass: 'enterprise-dialog',
@@ -275,7 +331,10 @@ export class ProjectFormComponent implements OnInit {
     }
   }
 
-  protected async downloadSlotFile(category: DocumentCategory, item: DisplaySlotFile): Promise<void> {
+  protected async downloadSlotFile(
+    category: DocumentCategory,
+    item: DisplaySlotFile
+  ): Promise<void> {
     if (item.isStaged && item.stagedIndex !== undefined) {
       const file = this.docSlots()[category].stagedFiles[item.stagedIndex];
       if (!file) return;
@@ -305,10 +364,11 @@ export class ProjectFormComponent implements OnInit {
     this.saving.set(true);
     try {
       const raw = this.form.getRawValue();
-      const formValue: ProjectFormValue = {
+      const formValue: CrFormValue = {
+        projectId: raw.projectId ?? '',
         code: (raw.code ?? '').trim(),
         name: (raw.name ?? '').trim(),
-        projectStatus: raw.projectStatus ?? 'Not Started',
+        crStatus: raw.crStatus ?? 'Not Started',
         manDays:
           raw.manDays !== null && raw.manDays !== undefined && String(raw.manDays) !== ''
             ? Number(raw.manDays)
@@ -326,7 +386,6 @@ export class ProjectFormComponent implements OnInit {
 
       for (const cat of this.categories) {
         if (slots[cat].stagedFiles.length > 0) {
-          // Reverse so newest selected file ends up at index 0
           stagedAdds[cat] = [...slots[cat].stagedFiles].reverse();
         }
         if (slots[cat].removedIds.length > 0) {
@@ -334,13 +393,9 @@ export class ProjectFormComponent implements OnInit {
         }
       }
 
-      if (this.isEditMode() && this.editingProject) {
-        await this.store.updateProject(
-          this.editingProject.id,
-          formValue,
-          stagedAdds,
-          stagedRemovals
-        );
+      if (this.isEditMode() && this.editingCr) {
+        await this.store.updateCr(this.editingCr.id, formValue, stagedAdds, stagedRemovals);
+        this.store.setActiveProjectTab(formValue.projectId);
         this.snackBar.open(`Updated ${formValue.code}`, undefined, {
           duration: 2400,
           horizontalPosition: 'right',
@@ -348,7 +403,7 @@ export class ProjectFormComponent implements OnInit {
           panelClass: 'app-snackbar-success',
         });
       } else {
-        const created = await this.store.createProject(formValue, stagedAdds);
+        const created = await this.store.createCr(formValue, stagedAdds);
         this.snackBar.open(`Created ${created.code} — ${created.name}`, undefined, {
           duration: 2600,
           horizontalPosition: 'right',

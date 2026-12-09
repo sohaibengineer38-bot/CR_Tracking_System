@@ -299,7 +299,22 @@
   display: flex;
   flex-direction: column;
   text-decoration: none;
-  gap: 1px;
+  gap: 2px;
+
+  .code-row {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+  }
+
+  .mini-bucket {
+    font-size: 10px;
+    font-weight: 700;
+    color: #334155;
+    background: #e2e8f0;
+    padding: 1px 5px;
+    border-radius: 3px;
+  }
 
   .proj-code {
     font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
@@ -316,6 +331,70 @@
   &:hover .proj-name {
     color: var(--brand);
     text-decoration: underline;
+  }
+}
+
+.project-summary-table {
+  .clickable-row {
+    cursor: pointer;
+    transition: background-color 0.12s ease;
+
+    &:hover td {
+      background: #f8fafc;
+    }
+  }
+
+  .num-col {
+    text-align: right;
+  }
+
+  .blue-num {
+    color: #1d4ed8;
+    font-weight: 600;
+  }
+  .green-num {
+    color: #15803d;
+    font-weight: 600;
+  }
+  .orange-num {
+    color: #c2410c;
+    font-weight: 600;
+  }
+  .amber-num {
+    color: #b45309;
+    font-weight: 600;
+  }
+  .purple-num {
+    color: #6d28d9;
+    font-weight: 600;
+  }
+}
+
+.project-bucket-cell {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+
+  .bucket-code {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 11px;
+    font-weight: 700;
+    color: var(--brand);
+    background: var(--brand-soft);
+    border: 1px solid #dbeafe;
+    padding: 2px 7px;
+    border-radius: 4px;
+    flex-shrink: 0;
+  }
+
+  .bucket-title {
+    font-weight: 600;
+    color: var(--text-primary);
+  }
+
+  .bucket-desc {
+    font-size: 11px;
+    color: var(--text-muted);
   }
 }
 

@@ -1,44 +1,128 @@
 <div class="tracker-page">
-  <!-- Compact Live KPI Strip -->
+  <!-- Project Bucket Tabs Bar -->
+  <div class="project-tabs-bar">
+    <div class="tabs-scroll" role="tablist" aria-label="Projects">
+      @for (bucket of store.projectBuckets(); track bucket.id) {
+        <div
+          class="project-tab-wrap"
+          [class.active]="store.activeProjectTabId() === bucket.id"
+        >
+          <button
+            type="button"
+            role="tab"
+            class="project-tab"
+            [attr.aria-selected]="store.activeProjectTabId() === bucket.id"
+            [matTooltip]="bucket.description || bucket.name"
+            (click)="selectProjectTab(bucket.id)"
+          >
+            <mat-icon class="tab-folder-icon">folder</mat-icon>
+            <span class="tab-name">{{ bucket.name }}</span>
+            <span class="tab-badge">{{ store.crCountByProject()[bucket.id] ?? 0 }}</span>
+          </button>
+
+          @if (store.activeProjectTabId() === bucket.id) {
+            <button
+              type="button"
+              class="tab-manage-btn"
+              [matMenuTriggerFor]="bucketMenu"
+              matTooltip="Manage project tab"
+              aria-label="Manage project tab"
+            >
+              <mat-icon>more_vert</mat-icon>
+            </button>
+            <mat-menu #bucketMenu="matMenu">
+              <button mat-menu-item (click)="openEditProjectBucket(bucket)">
+                <mat-icon>edit</mat-icon>
+                <span>Edit Project Details</span>
+              </button>
+              <button
+                mat-menu-item
+                class="danger-menu-item"
+                (click)="confirmDeleteProjectBucket(bucket)"
+              >
+                <mat-icon>delete_outline</mat-icon>
+                <span>Delete Project &amp; CRs</span>
+              </button>
+            </mat-menu>
+          }
+        </div>
+      }
+
+      <div class="tab-divider"></div>
+
+      <button
+        type="button"
+        role="tab"
+        class="project-tab all-tab"
+        [class.active]="store.activeProjectTabId() === 'ALL'"
+        [attr.aria-selected]="store.activeProjectTabId() === 'ALL'"
+        (click)="selectProjectTab('ALL')"
+      >
+        <mat-icon class="tab-folder-icon">layers</mat-icon>
+        <span class="tab-name">All Projects</span>
+        <span class="tab-badge">{{ store.crs().length }}</span>
+      </button>
+    </div>
+
+    <button
+      type="button"
+      class="add-project-tab-btn"
+      matTooltip="Add a new project bucket tab"
+      (click)="openCreateProjectBucket()"
+    >
+      <mat-icon>create_new_folder</mat-icon>
+      <span>New Project</span>
+    </button>
+  </div>
+
+  <!-- Compact Live KPI Strip (Scoped to Active Project Tab) -->
   <div class="kpi-strip">
+    @if (activeBucket(); as bucket) {
+      <span class="scope-tag" [title]="bucket.description">
+        {{ bucket.name }} CRs
+      </span>
+    } @else {
+      <span class="scope-tag all-scope">All Projects</span>
+    }
+
     <button
       type="button"
       class="kpi-pill"
       [class.active]="!hasActiveFilters()"
       (click)="clearFilters()"
     >
-      <span class="kpi-label">Total</span>
-      <span class="kpi-value">{{ store.dashboardStats().totalProjects }}</span>
+      <span class="kpi-label">Total CRs</span>
+      <span class="kpi-value">{{ tabStats().totalCrs }}</span>
     </button>
 
     <button
       type="button"
       class="kpi-pill pill-blue"
-      [class.active]="projectStatusFilter() === 'In Progress'"
-      (click)="toggleQuickProjectStatus('In Progress')"
+      [class.active]="crStatusFilter() === 'In Progress'"
+      (click)="toggleQuickCrStatus('In Progress')"
     >
       <span class="kpi-label">In Progress</span>
-      <span class="kpi-value">{{ store.dashboardStats().inProgress }}</span>
+      <span class="kpi-value">{{ tabStats().inProgress }}</span>
     </button>
 
     <button
       type="button"
       class="kpi-pill pill-green"
-      [class.active]="projectStatusFilter() === 'Completed'"
-      (click)="toggleQuickProjectStatus('Completed')"
+      [class.active]="crStatusFilter() === 'Completed'"
+      (click)="toggleQuickCrStatus('Completed')"
     >
       <span class="kpi-label">Completed</span>
-      <span class="kpi-value">{{ store.dashboardStats().completed }}</span>
+      <span class="kpi-value">{{ tabStats().completed }}</span>
     </button>
 
     <button
       type="button"
       class="kpi-pill pill-orange"
-      [class.active]="projectStatusFilter() === 'On Hold'"
-      (click)="toggleQuickProjectStatus('On Hold')"
+      [class.active]="crStatusFilter() === 'On Hold'"
+      (click)="toggleQuickCrStatus('On Hold')"
     >
       <span class="kpi-label">On Hold</span>
-      <span class="kpi-value">{{ store.dashboardStats().onHold }}</span>
+      <span class="kpi-value">{{ tabStats().onHold }}</span>
     </button>
 
     <button
@@ -48,7 +132,7 @@
       (click)="toggleQuickPendingSd()"
     >
       <span class="kpi-label">Pending SD Sign-Off</span>
-      <span class="kpi-value">{{ store.dashboardStats().pendingSdSignOff }}</span>
+      <span class="kpi-value">{{ tabStats().pendingSdSignOff }}</span>
     </button>
 
     <button
@@ -58,12 +142,12 @@
       (click)="toggleQuickPendingUat()"
     >
       <span class="kpi-label">Pending UAT</span>
-      <span class="kpi-value">{{ store.dashboardStats().pendingUat }}</span>
+      <span class="kpi-value">{{ tabStats().pendingUat }}</span>
     </button>
 
     <div class="kpi-spacer"></div>
 
-    <div class="effort-meta" matTooltip="Sum of man-days across currently visible projects">
+    <div class="effort-meta" matTooltip="Sum of man-days across currently visible CRs">
       <mat-icon>schedule</mat-icon>
       <span>{{ visibleManDays() }} MD visible</span>
     </div>
@@ -76,7 +160,7 @@
         <mat-icon class="search-icon">search</mat-icon>
         <input
           type="text"
-          placeholder="Search projects, CR code, files, remarks..."
+          placeholder="Search CR name, code, files, remarks..."
           [ngModel]="searchQuery()"
           (ngModelChange)="searchQuery.set($event)"
         />
@@ -93,13 +177,13 @@
       </div>
 
       <mat-form-field appearance="outline" class="compact-field filter-select">
-        <mat-label>Project Status</mat-label>
+        <mat-label>CR Status</mat-label>
         <mat-select
-          [value]="projectStatusFilter()"
-          (selectionChange)="projectStatusFilter.set($event.value)"
+          [value]="crStatusFilter()"
+          (selectionChange)="crStatusFilter.set($event.value)"
         >
           <mat-option value="ALL">All</mat-option>
-          @for (opt of projectStatusOptions; track opt) {
+          @for (opt of crStatusOptions; track opt) {
             <mat-option [value]="opt">{{ opt }}</mat-option>
           }
         </mat-select>
@@ -152,9 +236,9 @@
     </div>
 
     <div class="actions-group">
-      <button mat-flat-button color="primary" class="new-project-btn" (click)="openCreateProject()">
+      <button mat-flat-button color="primary" class="new-project-btn" (click)="openCreateCr()">
         <mat-icon>add</mat-icon>
-        New Project / CR
+        {{ activeBucket() ? 'New ' + activeBucket()!.name + ' CR' : 'New CR' }}
       </button>
 
       <button
@@ -167,9 +251,13 @@
       </button>
 
       <mat-menu #workspaceMenu="matMenu">
+        <button mat-menu-item (click)="openCreateProjectBucket()">
+          <mat-icon>create_new_folder</mat-icon>
+          <span>Create New Project Tab</span>
+        </button>
         <button mat-menu-item (click)="exportCsv()">
           <mat-icon>download</mat-icon>
-          <span>Export Visible to CSV</span>
+          <span>Export Visible CRs to CSV</span>
         </button>
         <button mat-menu-item (click)="confirmResetSampleData()">
           <mat-icon>restart_alt</mat-icon>
@@ -188,14 +276,14 @@
     <div class="table-scroll-container">
       <table
         mat-table
-        [dataSource]="filteredProjects()"
+        [dataSource]="filteredCrs()"
         matSort
         (matSortChange)="onSortChange($event)"
         class="tracker-table"
       >
-        <!-- 1. Project Name (Sticky Left) -->
+        <!-- 1. CR Name (Sticky Left) -->
         <ng-container matColumnDef="name" sticky>
-          <th mat-header-cell *matHeaderCellDef mat-sort-header class="col-name">Project Name</th>
+          <th mat-header-cell *matHeaderCellDef mat-sort-header class="col-name">CR Name</th>
           <td mat-cell *matCellDef="let row" class="col-name">
             @if (isEditing(row.id, 'name')) {
               <div class="inline-edit-wrap">
@@ -211,11 +299,17 @@
               </div>
             } @else {
               <div class="project-name-cell">
-                <a
-                  class="code-link"
-                  [routerLink]="['/projects', row.id]"
-                  matTooltip="View project details"
-                >
+                @if (store.activeProjectTabId() === 'ALL') {
+                  <button
+                    type="button"
+                    class="bucket-chip"
+                    matTooltip="Switch to {{ store.getProjectName(row.projectId) }} tab"
+                    (click)="selectProjectTab(row.projectId)"
+                  >
+                    {{ store.getProjectName(row.projectId) }}
+                  </button>
+                }
+                <a class="code-link" [routerLink]="['/crs', row.id]" matTooltip="View CR details">
                   {{ row.code }}
                 </a>
                 <div
@@ -228,7 +322,7 @@
                 <button
                   type="button"
                   class="cell-edit-icon"
-                  matTooltip="Edit project name inline"
+                  matTooltip="Edit CR name inline"
                   (click)="startEdit(row, 'name')"
                 >
                   <mat-icon>edit</mat-icon>
@@ -238,24 +332,24 @@
           </td>
         </ng-container>
 
-        <!-- 2. Project Status -->
-        <ng-container matColumnDef="projectStatus">
-          <th mat-header-cell *matHeaderCellDef mat-sort-header class="col-status">Project Status</th>
+        <!-- 2. CR Status -->
+        <ng-container matColumnDef="crStatus">
+          <th mat-header-cell *matHeaderCellDef mat-sort-header class="col-status">CR Status</th>
           <td mat-cell *matCellDef="let row" class="col-status">
             <button
               type="button"
               class="badge-trigger"
-              [matMenuTriggerFor]="projStatusMenu"
-              aria-label="Change project status"
+              [matMenuTriggerFor]="crStatusMenu"
+              aria-label="Change CR status"
             >
-              <app-status-badge [status]="row.projectStatus" [interactive]="true" />
+              <app-status-badge [status]="row.crStatus" [interactive]="true" />
             </button>
-            <mat-menu #projStatusMenu="matMenu">
-              @for (opt of projectStatusOptions; track opt) {
+            <mat-menu #crStatusMenu="matMenu">
+              @for (opt of crStatusOptions; track opt) {
                 <button
                   mat-menu-item
-                  [class.selected-option]="row.projectStatus === opt"
-                  (click)="updateProjectStatus(row, opt)"
+                  [class.selected-option]="row.crStatus === opt"
+                  (click)="updateCrStatus(row, opt)"
                 >
                   <app-status-badge [status]="opt" />
                 </button>
@@ -530,7 +624,7 @@
               <button
                 type="button"
                 class="action-icon-btn"
-                matTooltip="View Project Details"
+                matTooltip="View CR Details"
                 (click)="openDetails(row)"
               >
                 <mat-icon>visibility</mat-icon>
@@ -538,16 +632,16 @@
               <button
                 type="button"
                 class="action-icon-btn"
-                matTooltip="Edit Project Form"
-                (click)="openEditProject(row)"
+                matTooltip="Edit CR Form"
+                (click)="openEditCr(row)"
               >
                 <mat-icon>edit_note</mat-icon>
               </button>
               <button
                 type="button"
                 class="action-icon-btn danger"
-                matTooltip="Delete Project"
-                (click)="confirmDeleteProject(row)"
+                matTooltip="Delete CR"
+                (click)="confirmDeleteCr(row)"
               >
                 <mat-icon>delete_outline</mat-icon>
               </button>
@@ -563,15 +657,27 @@
             <div class="empty-state">
               <mat-icon>inbox</mat-icon>
               <div>
-                <strong>No projects match the current filters</strong>
-                <p>Try clearing search/filters or add a new Project / CR record.</p>
+                <strong>
+                  {{
+                    hasActiveFilters()
+                      ? 'No CRs match the current filters'
+                      : 'No Change Requests in ' + (activeBucket()?.name || 'this project') + ' yet'
+                  }}
+                </strong>
+                <p>
+                  {{
+                    hasActiveFilters()
+                      ? 'Try clearing search/filters or switch to another Project tab.'
+                      : 'Click below to create the first CR under this project.'
+                  }}
+                </p>
               </div>
               @if (hasActiveFilters()) {
                 <button mat-stroked-button (click)="clearFilters()">Reset Filters</button>
               } @else {
-                <button mat-flat-button color="primary" (click)="openCreateProject()">
+                <button mat-flat-button color="primary" (click)="openCreateCr()">
                   <mat-icon>add</mat-icon>
-                  Create First Project
+                  Create First CR
                 </button>
               }
             </div>
@@ -582,9 +688,10 @@
 
     <div class="table-footer">
       <div class="footer-left">
-        Showing <strong>{{ filteredProjects().length }}</strong> of
-        <strong>{{ store.projects().length }}</strong> projects (newest first) &middot; Attach
-        multiple versions on any document field or Man-Days breakdown.
+        Showing <strong>{{ filteredCrs().length }}</strong> of
+        <strong>{{ tabCrs().length }}</strong> CRs in
+        <strong>{{ activeBucket()?.name || 'All Projects' }}</strong> (newest first) &middot; Click
+        any cell to update inline or attach multiple document versions.
       </div>
       <div class="footer-right">
         <mat-icon>storage</mat-icon>
