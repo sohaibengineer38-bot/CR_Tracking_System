@@ -36,7 +36,7 @@ public sealed class UsersController(
 
         if (username.Any(char.IsWhiteSpace))
         {
-            return BadRequest(new { message = "Username cannot contain spaces (e.g. use sohaib.qamar)." });
+            return BadRequest(new { message = "Username cannot contain spaces (e.g. use john.doe)." });
         }
 
         if (string.IsNullOrWhiteSpace(request.Password) || request.Password.Length < 6)

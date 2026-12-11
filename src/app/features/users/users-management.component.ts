@@ -55,7 +55,7 @@ import { AuthService } from '../../core/services/auth.service';
           <div class="create-grid">
             <mat-form-field appearance="outline">
               <mat-label>Username (no spaces)</mat-label>
-              <input matInput formControlName="username" placeholder="e.g. ali.hassan" />
+              <input matInput formControlName="username" placeholder="e.g. john.doe" />
               @if (createForm.controls.username.touched && createForm.controls.username.invalid) {
                 <mat-error>Enter a valid username (3+ chars)</mat-error>
               }
@@ -63,7 +63,7 @@ import { AuthService } from '../../core/services/auth.service';
 
             <mat-form-field appearance="outline">
               <mat-label>Full Name</mat-label>
-              <input matInput formControlName="fullName" placeholder="e.g. Ali Hassan" />
+              <input matInput formControlName="fullName" placeholder="e.g. John Doe" />
             </mat-form-field>
 
             <mat-form-field appearance="outline">

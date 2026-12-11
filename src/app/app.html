@@ -66,3 +66,10 @@
 <main [class.app-main]="auth.isAuthenticated()">
   <router-outlet />
 </main>
+
+@if (auth.isAuthenticated()) {
+  <footer class="app-footer">
+    <span class="footer-app">CR &amp; Project Management System</span>
+    <span class="footer-credit">Developed and Maintained by <strong>Sohaib Qamar</strong></span>
+  </footer>
+}

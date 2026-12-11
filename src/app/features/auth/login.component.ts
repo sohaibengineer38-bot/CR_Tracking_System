@@ -47,7 +47,7 @@ import { ProjectStoreService } from '../../core/services/project-store.service';
               matInput
               formControlName="username"
               autocomplete="username"
-              placeholder="e.g. sohaib.qamar"
+              placeholder="e.g. john.doe"
             />
             @if (form.controls.username.touched && form.controls.username.hasError('required')) {
               <mat-error>Username is required</mat-error>
@@ -95,6 +95,10 @@ import { ProjectStoreService } from '../../core/services/project-store.service';
           <span>Role-based access powered by ASP.NET Core &amp; MySQL. Usernames are not case-sensitive.</span>
         </div>
       </div>
+
+      <footer class="login-brand-footer">
+        Developed and Maintained by <strong>Sohaib Qamar</strong>
+      </footer>
     </div>
   `,
   styles: [
@@ -102,10 +106,23 @@ import { ProjectStoreService } from '../../core/services/project-store.service';
       .login-page {
         min-height: 100vh;
         display: flex;
+        flex-direction: column;
         align-items: center;
         justify-content: center;
+        gap: 18px;
         padding: 24px;
         background: linear-gradient(135deg, #0f172a 0%, #1e293b 55%, #1d4ed8 100%);
+      }
+
+      .login-brand-footer {
+        font-size: 12px;
+        color: rgba(226, 232, 240, 0.85);
+        letter-spacing: 0.01em;
+
+        strong {
+          color: #ffffff;
+          font-weight: 600;
+        }
       }
 
       .login-card {
