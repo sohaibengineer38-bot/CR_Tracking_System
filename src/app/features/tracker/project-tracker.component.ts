@@ -27,6 +27,7 @@ import {
   ProjectBucket,
   SD_STATUS_OPTIONS,
   SdStatus,
+  TrackerTabId,
   UAT_STATUS_OPTIONS,
   UatStatus,
   computeCrStats,
@@ -117,17 +118,24 @@ export class ProjectTrackerComponent implements OnInit {
   protected readonly editingCell = signal<{ id: string; field: EditableField } | null>(null);
   protected editingValue: string | number | null = '';
 
+  protected readonly projectSummaries = this.store.projectSummaries;
+
+  /** True when the "All Projects" overview tab is selected (instead of a CR list) */
+  protected readonly isProjectsView = computed(
+    () => this.store.activeProjectTabId() === 'PROJECTS'
+  );
+
   protected readonly activeBucket = computed<ProjectBucket | null>(() => {
     const id = this.store.activeProjectTabId();
-    if (id === 'ALL') return null;
+    if (id === 'ALL' || id === 'PROJECTS') return null;
     return this.store.getProjectBucketById(id) ?? null;
   });
 
-  /** All CRs scoped to the active Project tab (or all Projects when ALL is active) */
+  /** All CRs scoped to the active Project tab (or all CRs when ALL is active) */
   protected readonly tabCrs = computed<ChangeRequestRecord[]>(() => {
     const tabId = this.store.activeProjectTabId();
     const all = this.store.crs();
-    if (tabId === 'ALL') return all;
+    if (tabId === 'ALL' || tabId === 'PROJECTS') return all;
     return all.filter((c) => c.projectId === tabId);
   });
 
@@ -245,7 +253,7 @@ export class ProjectTrackerComponent implements OnInit {
 
   // --- Project Tabs Management ---
 
-  protected selectProjectTab(projectId: string | 'ALL'): void {
+  protected selectProjectTab(projectId: TrackerTabId): void {
     this.store.setActiveProjectTab(projectId);
   }
 

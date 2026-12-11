@@ -54,12 +54,27 @@
         type="button"
         role="tab"
         class="project-tab all-tab"
+        [class.active]="store.activeProjectTabId() === 'PROJECTS'"
+        [attr.aria-selected]="store.activeProjectTabId() === 'PROJECTS'"
+        matTooltip="Overview of all projects"
+        (click)="selectProjectTab('PROJECTS')"
+      >
+        <mat-icon class="tab-folder-icon">folder_copy</mat-icon>
+        <span class="tab-name">All Projects</span>
+        <span class="tab-badge">{{ store.projectBuckets().length }}</span>
+      </button>
+
+      <button
+        type="button"
+        role="tab"
+        class="project-tab all-tab"
         [class.active]="store.activeProjectTabId() === 'ALL'"
         [attr.aria-selected]="store.activeProjectTabId() === 'ALL'"
+        matTooltip="CRs from every project in one list"
         (click)="selectProjectTab('ALL')"
       >
         <mat-icon class="tab-folder-icon">layers</mat-icon>
-        <span class="tab-name">All Projects</span>
+        <span class="tab-name">All CRs</span>
         <span class="tab-badge">{{ store.crs().length }}</span>
       </button>
     </div>
@@ -75,6 +90,95 @@
     </button>
   </div>
 
+  @if (isProjectsView()) {
+    <!-- All Projects overview -->
+    <div class="table-card projects-card">
+      <div class="projects-head">
+        <div>
+          <h2>All Projects</h2>
+          <p>
+            {{ store.projectBuckets().length }} projects &middot;
+            {{ store.crs().length }} CRs in total. Click a project to open its CR tab.
+          </p>
+        </div>
+        <button mat-flat-button color="primary" (click)="openCreateProjectBucket()">
+          <mat-icon>create_new_folder</mat-icon>
+          New Project
+        </button>
+      </div>
+
+      <div class="table-scroll-container">
+        <table class="projects-table">
+          <thead>
+            <tr>
+              <th>Project</th>
+              <th>Description</th>
+              <th class="num">CRs</th>
+              <th class="num">In Progress</th>
+              <th class="num">Completed</th>
+              <th class="num">On Hold</th>
+              <th class="num">Pending SD</th>
+              <th class="num">Pending UAT</th>
+              <th class="num">Man-Days</th>
+              <th class="actions-col">Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (row of projectSummaries(); track row.project.id) {
+              <tr class="clickable-row" (click)="selectProjectTab(row.project.id)">
+                <td>
+                  <div class="po-cell">
+                    <span class="po-code">{{ row.project.code }}</span>
+                    <strong>{{ row.project.name }}</strong>
+                  </div>
+                </td>
+                <td class="po-desc">{{ row.project.description || '—' }}</td>
+                <td class="num"><strong>{{ row.totalCrs }}</strong></td>
+                <td class="num">{{ row.inProgress }}</td>
+                <td class="num">{{ row.completed }}</td>
+                <td class="num">{{ row.onHold }}</td>
+                <td class="num">{{ row.pendingSdSignOff }}</td>
+                <td class="num">{{ row.pendingUat }}</td>
+                <td class="num"><strong>{{ row.totalManDays }}</strong></td>
+                <td class="actions-col" (click)="$event.stopPropagation()">
+                  <button
+                    type="button"
+                    class="action-icon-btn"
+                    matTooltip="Open CRs"
+                    (click)="selectProjectTab(row.project.id)"
+                  >
+                    <mat-icon>open_in_new</mat-icon>
+                  </button>
+                  <button
+                    type="button"
+                    class="action-icon-btn"
+                    matTooltip="Edit project"
+                    (click)="openEditProjectBucket(row.project)"
+                  >
+                    <mat-icon>edit</mat-icon>
+                  </button>
+                  <button
+                    type="button"
+                    class="action-icon-btn danger"
+                    matTooltip="Delete project"
+                    (click)="confirmDeleteProjectBucket(row.project)"
+                  >
+                    <mat-icon>delete_outline</mat-icon>
+                  </button>
+                </td>
+              </tr>
+            } @empty {
+              <tr>
+                <td colspan="10" class="po-empty">
+                  No projects yet. Click "New Project" to create the first one.
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    </div>
+  } @else {
   <!-- Compact Live KPI Strip (Scoped to Active Project Tab) -->
   <div class="kpi-strip">
     @if (activeBucket(); as bucket) {
@@ -82,7 +186,7 @@
         {{ bucket.name }} CRs
       </span>
     } @else {
-      <span class="scope-tag all-scope">All Projects</span>
+      <span class="scope-tag all-scope">All CRs</span>
     }
 
     <button
@@ -690,8 +794,8 @@
       <div class="footer-left">
         Showing <strong>{{ filteredCrs().length }}</strong> of
         <strong>{{ tabCrs().length }}</strong> CRs in
-        <strong>{{ activeBucket()?.name || 'All Projects' }}</strong> (newest first) &middot; Click
-        any cell to update inline or attach multiple document versions.
+        <strong>{{ activeBucket()?.name || 'All CRs' }}</strong> (newest first) &middot; Click any
+        cell to update inline or attach multiple document versions.
       </div>
       <div class="footer-right">
         <mat-icon>storage</mat-icon>
@@ -699,4 +803,5 @@
       </div>
     </div>
   </div>
+  }
 </div>

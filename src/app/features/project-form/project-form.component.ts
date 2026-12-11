@@ -169,7 +169,9 @@ export class ProjectFormComponent implements OnInit {
       const activeTab = this.store.activeProjectTabId();
       const defaultProjectId =
         (queryProjectId && this.store.getProjectBucketById(queryProjectId)?.id) ||
-        (activeTab !== 'ALL' && this.store.getProjectBucketById(activeTab)?.id) ||
+        (activeTab !== 'ALL' &&
+          activeTab !== 'PROJECTS' &&
+          this.store.getProjectBucketById(activeTab)?.id) ||
         this.store.projectBuckets()[0]?.id ||
         '';
 

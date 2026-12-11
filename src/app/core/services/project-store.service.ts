@@ -11,6 +11,7 @@ import {
   ProjectSummaryRow,
   StoredDocumentRecord,
   TrackerFilterPreset,
+  TrackerTabId,
   computeCrStats,
   isPendingSdSignOff,
   isPendingUat,
@@ -83,7 +84,7 @@ export class ProjectStoreService {
 
   private readonly _projectBuckets = signal<ProjectBucket[]>([]);
   private readonly _crs = signal<ChangeRequestRecord[]>([]);
-  private readonly _activeProjectTabId = signal<string | 'ALL'>('ALL');
+  private readonly _activeProjectTabId = signal<TrackerTabId>('ALL');
   private readonly _loading = signal<boolean>(true);
   private readonly _error = signal<string | null>(null);
   private readonly _pendingFilterPreset = signal<TrackerFilterPreset | null>(null);
@@ -225,7 +226,7 @@ export class ProjectStoreService {
     }
   }
 
-  setActiveProjectTab(projectId: string | 'ALL'): void {
+  setActiveProjectTab(projectId: TrackerTabId): void {
     this._activeProjectTabId.set(projectId);
   }
 

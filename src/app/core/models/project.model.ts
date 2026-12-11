@@ -125,8 +125,10 @@ export interface ProjectSummaryRow {
   totalManDays: number;
 }
 
+export type TrackerTabId = string | 'ALL' | 'PROJECTS';
+
 export interface TrackerFilterPreset {
-  projectId?: string | 'ALL';
+  projectId?: TrackerTabId;
   search?: string;
   crStatus?: CrStatus | 'ALL';
   sdStatus?: SdStatus | 'ALL' | 'PENDING_SIGNOFF';
