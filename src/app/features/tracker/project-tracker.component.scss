@@ -815,6 +815,20 @@
   }
 }
 
+.readonly-text {
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.readonly-remarks {
+  display: block;
+  font-size: 12px;
+  color: var(--text-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 /* Remarks cell */
 .remarks-trigger {
   width: 100%;

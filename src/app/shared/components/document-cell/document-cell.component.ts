@@ -44,7 +44,7 @@ import {
           <mat-icon>attach_file</mat-icon>
           <span>{{ documents().length }}</span>
         </button>
-      } @else {
+      } @else if (canUpload()) {
         <button
           type="button"
           class="compact-doc-btn empty"
@@ -90,7 +90,7 @@ import {
             <mat-icon>more_vert</mat-icon>
           </button>
         </div>
-      } @else {
+      } @else if (canUpload()) {
         <button
           type="button"
           class="attach-btn"
@@ -100,6 +100,8 @@ import {
           <mat-icon>attach_file</mat-icon>
           <span>Attach</span>
         </button>
+      } @else {
+        <span class="readonly-dash">—</span>
       }
     }
 
@@ -150,23 +152,27 @@ import {
             >
               <mat-icon>download</mat-icon>
             </button>
-            <button
-              type="button"
-              class="mini-icon-btn danger"
-              matTooltip="Remove this file"
-              (click)="remove.emit(item)"
-            >
-              <mat-icon>delete_outline</mat-icon>
-            </button>
+            @if (canDelete()) {
+              <button
+                type="button"
+                class="mini-icon-btn danger"
+                matTooltip="Remove this file"
+                (click)="remove.emit(item)"
+              >
+                <mat-icon>delete_outline</mat-icon>
+              </button>
+            }
           </div>
         </div>
       }
 
-      <mat-divider></mat-divider>
-      <button mat-menu-item (click)="fileInput.click()">
-        <mat-icon>add_circle_outline</mat-icon>
-        <span>Add Version / Upload File(s)</span>
-      </button>
+      @if (canUpload()) {
+        <mat-divider></mat-divider>
+        <button mat-menu-item (click)="fileInput.click()">
+          <mat-icon>add_circle_outline</mat-icon>
+          <span>Add Version / Upload File(s)</span>
+        </button>
+      }
     </mat-menu>
   `,
   styles: [
@@ -315,6 +321,12 @@ import {
           color: var(--brand);
           background: var(--brand-soft);
         }
+      }
+
+      .readonly-dash {
+        color: #94a3b8;
+        font-size: 12px;
+        padding: 0 4px;
       }
 
       /* Compact Mode for Man-Days cell */
@@ -491,6 +503,8 @@ export class DocumentCellComponent {
   readonly documents = input<DocumentAttachmentMeta[]>([]);
   readonly placeholderLabel = input<string>('Document');
   readonly compactMode = input<boolean>(false);
+  readonly canUpload = input<boolean>(true);
+  readonly canDelete = input<boolean>(true);
 
   readonly upload = output<File[]>();
   readonly preview = output<DocumentAttachmentMeta>();

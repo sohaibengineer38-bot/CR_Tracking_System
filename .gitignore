@@ -45,3 +45,10 @@ Thumbs.db
 
 # Visual Studio local state
 .vs/
+
+# .NET backend build & local secrets/uploads
+backend/**/bin/
+backend/**/obj/
+backend/CrTracking.Api/appsettings.Development.json
+backend/CrTracking.Api/Storage/
+

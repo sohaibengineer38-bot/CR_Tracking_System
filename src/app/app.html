@@ -1,44 +1,68 @@
-<header class="app-topbar">
-  <div class="topbar-left">
-    <a class="brand" routerLink="/tracker">
-      <span class="brand-mark">
-        <mat-icon>view_kanban</mat-icon>
-      </span>
-      <span class="brand-text">CR &amp; Project Management</span>
-      <span class="phase-tag">Phase 1</span>
-    </a>
+@if (auth.isAuthenticated()) {
+  <header class="app-topbar">
+    <div class="topbar-left">
+      <a class="brand" routerLink="/tracker">
+        <span class="brand-mark">
+          <mat-icon>view_kanban</mat-icon>
+        </span>
+        <span class="brand-text">CR &amp; Project Management</span>
+      </a>
 
-    <nav class="main-nav" aria-label="Primary Navigation">
-      <a
-        routerLink="/tracker"
-        routerLinkActive="active"
-        [routerLinkActiveOptions]="{ exact: false }"
-        class="nav-link"
+      <nav class="main-nav" aria-label="Primary Navigation">
+        <a
+          routerLink="/tracker"
+          routerLinkActive="active"
+          [routerLinkActiveOptions]="{ exact: false }"
+          class="nav-link"
+        >
+          <mat-icon>table_chart</mat-icon>
+          <span>CR Tracker</span>
+          <span class="nav-count">{{ store.dashboardStats().totalCrs }}</span>
+        </a>
+
+        <a routerLink="/dashboard" routerLinkActive="active" class="nav-link">
+          <mat-icon>analytics</mat-icon>
+          <span>Dashboard</span>
+        </a>
+
+        @if (auth.canManageUsers()) {
+          <a routerLink="/users" routerLinkActive="active" class="nav-link">
+            <mat-icon>manage_accounts</mat-icon>
+            <span>Users</span>
+          </a>
+        }
+      </nav>
+    </div>
+
+    <div class="topbar-right">
+      <div class="user-badge" [matTooltip]="'Signed in as ' + auth.currentUser()?.username + ' (' + auth.roleLabel() + ')'">
+        <mat-icon>account_circle</mat-icon>
+        <span class="user-name">{{ auth.currentUser()?.username }}</span>
+        <span class="role-tag" [class]="'role-' + (auth.role() || '').toLowerCase()">
+          {{ auth.roleLabel() }}
+        </span>
+      </div>
+
+      @if (auth.canCreateCr()) {
+        <a routerLink="/crs/new" class="quick-add-link">
+          <mat-icon>add</mat-icon>
+          <span>New CR</span>
+        </a>
+      }
+
+      <button
+        type="button"
+        class="signout-btn"
+        matTooltip="Sign Out"
+        aria-label="Sign Out"
+        (click)="signOut()"
       >
-        <mat-icon>table_chart</mat-icon>
-        <span>CR Tracker</span>
-        <span class="nav-count">{{ store.dashboardStats().totalCrs }}</span>
-      </a>
+        <mat-icon>logout</mat-icon>
+      </button>
+    </div>
+  </header>
+}
 
-      <a routerLink="/dashboard" routerLinkActive="active" class="nav-link">
-        <mat-icon>analytics</mat-icon>
-        <span>Dashboard</span>
-      </a>
-    </nav>
-  </div>
-
-  <div class="topbar-right">
-    <span class="storage-pill" title="All projects, CRs & file blobs persist in browser IndexedDB">
-      <span class="live-dot"></span>
-      {{ store.dashboardStats().totalProjects }} Projects &middot; Local DB
-    </span>
-    <a routerLink="/crs/new" class="quick-add-link">
-      <mat-icon>add</mat-icon>
-      <span>New CR</span>
-    </a>
-  </div>
-</header>
-
-<main class="app-main">
+<main [class.app-main]="auth.isAuthenticated()">
   <router-outlet />
 </main>

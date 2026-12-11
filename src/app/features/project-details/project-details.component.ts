@@ -1,4 +1,4 @@
-import { Component, computed, inject } from '@angular/core';
+import { Component, OnInit, computed, inject } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { toSignal } from '@angular/core/rxjs-interop';
@@ -18,6 +18,7 @@ import {
   formatFileSize,
 } from '../../core/models/project.model';
 import { ProjectStoreService } from '../../core/services/project-store.service';
+import { AuthService } from '../../core/services/auth.service';
 import { StatusBadgeComponent } from '../../shared/components/status-badge/status-badge.component';
 import {
   DocumentPreviewDialogComponent,
@@ -51,17 +52,28 @@ interface MilestoneStep {
   templateUrl: './project-details.component.html',
   styleUrl: './project-details.component.scss',
 })
-export class ProjectDetailsComponent {
+export class ProjectDetailsComponent implements OnInit {
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
   protected readonly store = inject(ProjectStoreService);
+  protected readonly auth = inject(AuthService);
   private readonly dialog = inject(MatDialog);
   private readonly snackBar = inject(MatSnackBar);
 
-  protected readonly categories = ALL_DOCUMENT_CATEGORIES;
+  protected readonly visibleCategories = computed<readonly DocumentCategory[]>(() =>
+    this.auth.canViewFinancials()
+      ? ALL_DOCUMENT_CATEGORIES
+      : ALL_DOCUMENT_CATEGORIES.filter(
+          (c) => c !== 'manDaysBreakdown' && c !== 'purchaseOrder'
+        )
+  );
   protected readonly categoryLabels = DOCUMENT_CATEGORY_LABELS;
   protected readonly acceptedTypes = ACCEPTED_DOCUMENT_TYPES;
   protected readonly formatSize = formatFileSize;
+
+  ngOnInit(): void {
+    this.store.initialize();
+  }
 
   private readonly crId = toSignal(
     this.route.paramMap.pipe(map((params) => params.get('id') ?? '')),
@@ -88,23 +100,29 @@ export class ProjectDetailsComponent {
     const devDone = c.developmentStatus === 'Completed';
     const uatDone = c.uatStatus === 'Signed Off' || c.uatStatus === 'Passed';
 
-    return [
+    const steps: MilestoneStep[] = [
       {
         label: 'BRD',
         done: brdDone,
         active: !brdDone,
         detail: brdDone ? `${c.brdDocument.length} file(s)` : 'Pending BRD',
       },
-      {
+    ];
+
+    if (this.auth.canViewFinancials()) {
+      steps.push({
         label: 'Purchase Order',
         done: poDone,
         active: brdDone && !poDone,
         detail: poDone ? `${c.purchaseOrder.length} file(s)` : 'Awaiting PO',
-      },
+      });
+    }
+
+    steps.push(
       {
         label: 'SD Sign-Off',
         done: sdDone,
-        active: poDone && !sdDone,
+        active: (this.auth.canViewFinancials() ? poDone : brdDone) && !sdDone,
         detail: c.sdStatus,
       },
       {
@@ -124,8 +142,10 @@ export class ProjectDetailsComponent {
         done: uatDone,
         active: devDone && !uatDone,
         detail: c.uatStatus,
-      },
-    ];
+      }
+    );
+
+    return steps;
   });
 
   protected openParentProjectTab(projectId: string): void {
@@ -148,7 +168,7 @@ export class ProjectDetailsComponent {
         allVersions: cr[category],
         crName: `${this.projectName()} / ${cr.code} — ${cr.name}`,
         crId: cr.id,
-        allowAddVersion: true,
+        allowAddVersion: this.auth.canUploadCategory(category),
       } satisfies DocumentPreviewDialogData,
       panelClass: 'enterprise-dialog',
       maxWidth: '95vw',
@@ -156,7 +176,7 @@ export class ProjectDetailsComponent {
   }
 
   protected async downloadDoc(doc: DocumentAttachmentMeta): Promise<void> {
-    await this.store.downloadDocument(doc.id);
+    await this.store.downloadDocument(doc.id, doc.fileName);
   }
 
   protected async onUploadDocs(

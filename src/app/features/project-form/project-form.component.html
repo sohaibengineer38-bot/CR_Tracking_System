@@ -16,10 +16,12 @@
       </div>
     </div>
 
-    <button mat-stroked-button type="button" (click)="openAddProjectBucket()">
-      <mat-icon>create_new_folder</mat-icon>
-      New Project Bucket
-    </button>
+    @if (auth.canManageProjects()) {
+      <button mat-stroked-button type="button" (click)="openAddProjectBucket()">
+        <mat-icon>create_new_folder</mat-icon>
+        New Project Bucket
+      </button>
+    }
   </div>
 
   @if (notFound()) {
@@ -238,14 +240,16 @@
                         >
                           <mat-icon>download</mat-icon>
                         </button>
-                        <button
-                          type="button"
-                          class="mini-btn danger"
-                          matTooltip="Remove"
-                          (click)="removeFileFromSlot(cat, item)"
-                        >
-                          <mat-icon>delete_outline</mat-icon>
-                        </button>
+                        @if (item.isStaged || auth.canDelete()) {
+                          <button
+                            type="button"
+                            class="mini-btn danger"
+                            matTooltip="Remove"
+                            (click)="removeFileFromSlot(cat, item)"
+                          >
+                            <mat-icon>delete_outline</mat-icon>
+                          </button>
+                        }
                       </div>
                     </div>
                   }

@@ -1,5 +1,6 @@
 import { Component, OnInit, computed, inject, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
+import { HttpErrorResponse } from '@angular/common/http';
 import { FormsModule } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
 import { MatTableModule } from '@angular/material/table';
@@ -35,6 +36,7 @@ import {
   isPendingUat,
 } from '../../core/models/project.model';
 import { ProjectStoreService } from '../../core/services/project-store.service';
+import { AuthService } from '../../core/services/auth.service';
 import { StatusBadgeComponent } from '../../shared/components/status-badge/status-badge.component';
 import { DocumentCellComponent } from '../../shared/components/document-cell/document-cell.component';
 import {
@@ -81,25 +83,29 @@ type EditableField = 'name' | 'manDays' | 'remarks';
 })
 export class ProjectTrackerComponent implements OnInit {
   protected readonly store = inject(ProjectStoreService);
+  protected readonly auth = inject(AuthService);
   private readonly router = inject(Router);
   private readonly dialog = inject(MatDialog);
   private readonly snackBar = inject(MatSnackBar);
 
-  protected readonly displayedColumns: readonly string[] = [
-    'name',
-    'crStatus',
-    'brdDocument',
-    'manDays',
-    'purchaseOrder',
-    'sdDocument',
-    'sdStatus',
-    'devKickOffDate',
-    'developmentStatus',
-    'testCases',
-    'uatStatus',
-    'remarks',
-    'actions',
-  ];
+  /** Hide Man-Days & Purchase Order columns for QA and Team roles */
+  protected readonly displayedColumns = computed<readonly string[]>(() => {
+    const base: string[] = ['name', 'crStatus', 'brdDocument'];
+    if (this.auth.canViewFinancials()) {
+      base.push('manDays', 'purchaseOrder');
+    }
+    base.push(
+      'sdDocument',
+      'sdStatus',
+      'devKickOffDate',
+      'developmentStatus',
+      'testCases',
+      'uatStatus',
+      'remarks',
+      'actions'
+    );
+    return base;
+  });
 
   protected readonly crStatusOptions = CR_STATUS_OPTIONS;
   protected readonly sdStatusOptions = SD_STATUS_OPTIONS;
@@ -120,7 +126,6 @@ export class ProjectTrackerComponent implements OnInit {
 
   protected readonly projectSummaries = this.store.projectSummaries;
 
-  /** True when the "All Projects" overview tab is selected (instead of a CR list) */
   protected readonly isProjectsView = computed(
     () => this.store.activeProjectTabId() === 'PROJECTS'
   );
@@ -131,7 +136,6 @@ export class ProjectTrackerComponent implements OnInit {
     return this.store.getProjectBucketById(id) ?? null;
   });
 
-  /** All CRs scoped to the active Project tab (or all CRs when ALL is active) */
   protected readonly tabCrs = computed<ChangeRequestRecord[]>(() => {
     const tabId = this.store.activeProjectTabId();
     const all = this.store.crs();
@@ -139,7 +143,6 @@ export class ProjectTrackerComponent implements OnInit {
     return all.filter((c) => c.projectId === tabId);
   });
 
-  /** Live KPI strip stats calculated dynamically for the currently active Project tab */
   protected readonly tabStats = computed(() =>
     computeCrStats(this.tabCrs(), this.store.projectBuckets().length)
   );
@@ -237,7 +240,8 @@ export class ProjectTrackerComponent implements OnInit {
     this.filteredCrs().reduce((sum, cr) => sum + (cr.manDays ?? 0), 0)
   );
 
-  ngOnInit(): void {
+  async ngOnInit(): Promise<void> {
+    await this.store.initialize();
     const preset = this.store.consumePendingFilterPreset();
     if (preset) {
       if (preset.projectId !== undefined) {
@@ -258,6 +262,7 @@ export class ProjectTrackerComponent implements OnInit {
   }
 
   protected openCreateProjectBucket(): void {
+    if (!this.auth.canManageProjects()) return;
     const ref = this.dialog.open(ProjectBucketDialogComponent, {
       data: { mode: 'create' } satisfies ProjectBucketDialogData,
       panelClass: 'enterprise-dialog',
@@ -265,13 +270,18 @@ export class ProjectTrackerComponent implements OnInit {
 
     ref.afterClosed().subscribe(async (result?: ProjectBucketDialogResult) => {
       if (result) {
-        const created = await this.store.createProjectBucket(result);
-        this.notify(`Created project tab "${created.name}"`);
+        try {
+          const created = await this.store.createProjectBucket(result);
+          this.notify(`Created project tab "${created.name}"`);
+        } catch (err) {
+          this.notifyError(err, 'Failed to create project');
+        }
       }
     });
   }
 
   protected openEditProjectBucket(project: ProjectBucket): void {
+    if (!this.auth.canManageProjects()) return;
     const ref = this.dialog.open(ProjectBucketDialogComponent, {
       data: { mode: 'edit', project } satisfies ProjectBucketDialogData,
       panelClass: 'enterprise-dialog',
@@ -279,13 +289,18 @@ export class ProjectTrackerComponent implements OnInit {
 
     ref.afterClosed().subscribe(async (result?: ProjectBucketDialogResult) => {
       if (result) {
-        await this.store.updateProjectBucket(project.id, result);
-        this.notify(`Updated project "${result.name}"`);
+        try {
+          await this.store.updateProjectBucket(project.id, result);
+          this.notify(`Updated project "${result.name}"`);
+        } catch (err) {
+          this.notifyError(err, 'Failed to update project');
+        }
       }
     });
   }
 
   protected confirmDeleteProjectBucket(project: ProjectBucket): void {
+    if (!this.auth.canManageProjects()) return;
     const count = this.store.crCountByProject()[project.id] ?? 0;
     const ref = this.dialog.open(ConfirmDialogComponent, {
       data: {
@@ -302,8 +317,12 @@ export class ProjectTrackerComponent implements OnInit {
 
     ref.afterClosed().subscribe(async (confirmed: boolean) => {
       if (confirmed) {
-        await this.store.deleteProjectBucket(project.id);
-        this.notify(`Deleted project "${project.name}"`);
+        try {
+          await this.store.deleteProjectBucket(project.id);
+          this.notify(`Deleted project "${project.name}"`);
+        } catch (err) {
+          this.notifyError(err, 'Failed to delete project');
+        }
       }
     });
   }
@@ -348,6 +367,12 @@ export class ProjectTrackerComponent implements OnInit {
   }
 
   protected startEdit(cr: ChangeRequestRecord, field: EditableField): void {
+    if (field === 'remarks') {
+      if (!this.auth.canEditUatAndRemarks()) return;
+    } else {
+      if (!this.auth.canEditCrAllFields()) return;
+    }
+
     this.editingCell.set({ id: cr.id, field });
     if (field === 'name') {
       this.editingValue = cr.name;
@@ -370,56 +395,76 @@ export class ProjectTrackerComponent implements OnInit {
     const rawStr = raw === null || raw === undefined ? '' : String(raw);
     this.editingCell.set(null);
 
-    if (field === 'name') {
-      const trimmed = rawStr.trim();
-      if (!trimmed || trimmed === cr.name) return;
-      await this.store.updateCr(cr.id, { name: trimmed });
-      this.notify('CR name updated');
-    } else if (field === 'manDays') {
-      const trimmed = rawStr.trim();
-      const parsed = trimmed === '' ? null : Number(trimmed);
-      if (parsed !== null && (Number.isNaN(parsed) || parsed < 0)) {
-        this.notify('Man-days must be a valid non-negative number');
-        return;
+    try {
+      if (field === 'name') {
+        const trimmed = rawStr.trim();
+        if (!trimmed || trimmed === cr.name) return;
+        await this.store.updateCr(cr.id, { name: trimmed });
+        this.notify('CR name updated');
+      } else if (field === 'manDays') {
+        const trimmed = rawStr.trim();
+        const parsed = trimmed === '' ? null : Number(trimmed);
+        if (parsed !== null && (Number.isNaN(parsed) || parsed < 0)) {
+          this.notify('Man-days must be a valid non-negative number');
+          return;
+        }
+        if (parsed === cr.manDays) return;
+        await this.store.updateCr(cr.id, { manDays: parsed });
+        this.notify('Man-days updated');
+      } else if (field === 'remarks') {
+        const trimmed = rawStr.trim();
+        if (trimmed === cr.remarks) return;
+        await this.store.updateCr(cr.id, { remarks: trimmed });
+        this.notify('Remarks saved');
       }
-      if (parsed === cr.manDays) return;
-      await this.store.updateCr(cr.id, { manDays: parsed });
-      this.notify('Man-days updated');
-    } else if (field === 'remarks') {
-      const trimmed = rawStr.trim();
-      if (trimmed === cr.remarks) return;
-      await this.store.updateCr(cr.id, { remarks: trimmed });
-      this.notify('Remarks saved');
+    } catch (err) {
+      this.notifyError(err, 'Failed to save change');
     }
   }
 
   // --- Inline status updates ---
 
   protected async updateCrStatus(cr: ChangeRequestRecord, status: CrStatus): Promise<void> {
-    if (cr.crStatus === status) return;
-    await this.store.updateCr(cr.id, { crStatus: status });
-    this.notify(`${cr.code} status set to ${status}`);
+    if (!this.auth.canEditCrAllFields() || cr.crStatus === status) return;
+    try {
+      await this.store.updateCr(cr.id, { crStatus: status });
+      this.notify(`${cr.code} status set to ${status}`);
+    } catch (err) {
+      this.notifyError(err, 'Failed to update status');
+    }
   }
 
   protected async updateSdStatus(cr: ChangeRequestRecord, status: SdStatus): Promise<void> {
-    if (cr.sdStatus === status) return;
-    await this.store.updateCr(cr.id, { sdStatus: status });
-    this.notify(`${cr.code} SD status set to ${status}`);
+    if (!this.auth.canEditCrAllFields() || cr.sdStatus === status) return;
+    try {
+      await this.store.updateCr(cr.id, { sdStatus: status });
+      this.notify(`${cr.code} SD status set to ${status}`);
+    } catch (err) {
+      this.notifyError(err, 'Failed to update SD status');
+    }
   }
 
   protected async updateDevStatus(
     cr: ChangeRequestRecord,
     status: DevelopmentStatus
   ): Promise<void> {
-    if (cr.developmentStatus === status) return;
-    await this.store.updateCr(cr.id, { developmentStatus: status });
-    this.notify(`${cr.code} development status set to ${status}`);
+    if (!this.auth.canEditCrAllFields() || cr.developmentStatus === status) return;
+    try {
+      await this.store.updateCr(cr.id, { developmentStatus: status });
+      this.notify(`${cr.code} development status set to ${status}`);
+    } catch (err) {
+      this.notifyError(err, 'Failed to update development status');
+    }
   }
 
   protected async updateUatStatus(cr: ChangeRequestRecord, status: UatStatus): Promise<void> {
-    if (cr.uatStatus === status) return;
-    await this.store.updateCr(cr.id, { uatStatus: status });
-    this.notify(`${cr.code} UAT status set to ${status}`);
+    if (!this.auth.canEditUatAndRemarks() || cr.uatStatus === status) return;
+    try {
+      await this.store.updateCr(cr.id, { uatStatus: status });
+      this.notify(`${cr.code} UAT status set to ${status}`);
+    } catch (err) {
+      this.notifyError(err, 'Failed to update UAT status');
+    }
   }
 
   // --- Inline Dev Kick-Off Date ---
@@ -432,12 +477,17 @@ export class ProjectTrackerComponent implements OnInit {
   }
 
   protected async onKickOffDatePicked(cr: ChangeRequestRecord, date: Date | null): Promise<void> {
+    if (!this.auth.canEditCrAllFields()) return;
     const formatted = date ? this.formatDateToIso(date) : null;
     if (formatted === cr.devKickOffDate) return;
-    await this.store.updateCr(cr.id, { devKickOffDate: formatted });
-    this.notify(
-      formatted ? `${cr.code} dev kick-off date updated` : `${cr.code} dev kick-off date cleared`
-    );
+    try {
+      await this.store.updateCr(cr.id, { devKickOffDate: formatted });
+      this.notify(
+        formatted ? `${cr.code} dev kick-off date updated` : `${cr.code} dev kick-off date cleared`
+      );
+    } catch (err) {
+      this.notifyError(err, 'Failed to update kick-off date');
+    }
   }
 
   private formatDateToIso(date: Date): string {
@@ -454,14 +504,18 @@ export class ProjectTrackerComponent implements OnInit {
     category: DocumentCategory,
     files: File[]
   ): Promise<void> {
-    if (files.length === 0) return;
-    await this.store.uploadDocuments(cr.id, category, files);
-    const label = DOCUMENT_CATEGORY_LABELS[category];
-    this.notify(
-      files.length === 1
-        ? `${label} attached: ${files[0].name}`
-        : `${files.length} files attached to ${label}`
-    );
+    if (files.length === 0 || !this.auth.canUploadCategory(category)) return;
+    try {
+      await this.store.uploadDocuments(cr.id, category, files);
+      const label = DOCUMENT_CATEGORY_LABELS[category];
+      this.notify(
+        files.length === 1
+          ? `${label} attached: ${files[0].name}`
+          : `${files.length} files attached to ${label}`
+      );
+    } catch (err) {
+      this.notifyError(err, 'Failed to upload document');
+    }
   }
 
   protected onDocumentPreview(
@@ -474,7 +528,7 @@ export class ProjectTrackerComponent implements OnInit {
       allVersions: cr[category],
       crName: `${this.store.getProjectName(cr.projectId)} / ${cr.code} — ${cr.name}`,
       crId: cr.id,
-      allowAddVersion: true,
+      allowAddVersion: this.auth.canUploadCategory(category),
     };
     this.dialog.open(DocumentPreviewDialogComponent, {
       data,
@@ -484,9 +538,9 @@ export class ProjectTrackerComponent implements OnInit {
   }
 
   protected async onDocumentDownload(doc: DocumentAttachmentMeta): Promise<void> {
-    const ok = await this.store.downloadDocument(doc.id);
+    const ok = await this.store.downloadDocument(doc.id, doc.fileName);
     if (!ok) {
-      this.notify('Could not locate document in local storage');
+      this.notify('Could not download document from server');
     }
   }
 
@@ -495,11 +549,12 @@ export class ProjectTrackerComponent implements OnInit {
     category: DocumentCategory,
     doc: DocumentAttachmentMeta
   ): void {
+    if (!this.auth.canDelete()) return;
     const label = DOCUMENT_CATEGORY_LABELS[category];
     const ref = this.dialog.open(ConfirmDialogComponent, {
       data: {
         title: `Remove ${label} File`,
-        message: `Remove "${doc.fileName}" from "${cr.code} — ${cr.name}"? This deletes the file from local browser storage.`,
+        message: `Remove "${doc.fileName}" from "${cr.code} — ${cr.name}"? This deletes the file from the server.`,
         confirmLabel: 'Remove',
         destructive: true,
       } satisfies ConfirmDialogData,
@@ -508,8 +563,12 @@ export class ProjectTrackerComponent implements OnInit {
 
     ref.afterClosed().subscribe(async (confirmed: boolean) => {
       if (confirmed) {
-        await this.store.removeDocument(cr.id, category, doc.id);
-        this.notify(`Removed ${doc.fileName}`);
+        try {
+          await this.store.removeDocument(cr.id, category, doc.id);
+          this.notify(`Removed ${doc.fileName}`);
+        } catch (err) {
+          this.notifyError(err, 'Failed to delete document');
+        }
       }
     });
   }
@@ -517,6 +576,7 @@ export class ProjectTrackerComponent implements OnInit {
   // --- Row actions ---
 
   protected openCreateCr(): void {
+    if (!this.auth.canCreateCr()) return;
     const active = this.activeBucket();
     if (active) {
       this.router.navigate(['/crs/new'], { queryParams: { projectId: active.id } });
@@ -526,6 +586,7 @@ export class ProjectTrackerComponent implements OnInit {
   }
 
   protected openEditCr(cr: ChangeRequestRecord): void {
+    if (!this.auth.canCreateCr()) return;
     this.router.navigate(['/crs', cr.id, 'edit']);
   }
 
@@ -534,10 +595,11 @@ export class ProjectTrackerComponent implements OnInit {
   }
 
   protected confirmDeleteCr(cr: ChangeRequestRecord): void {
+    if (!this.auth.canDelete()) return;
     const ref = this.dialog.open(ConfirmDialogComponent, {
       data: {
         title: 'Delete Change Request',
-        message: `Permanently delete "${cr.code} — ${cr.name}" and all of its attached documents from local storage?`,
+        message: `Permanently delete "${cr.code} — ${cr.name}" and all of its attached documents?`,
         confirmLabel: 'Delete CR',
         destructive: true,
       } satisfies ConfirmDialogData,
@@ -546,33 +608,58 @@ export class ProjectTrackerComponent implements OnInit {
 
     ref.afterClosed().subscribe(async (confirmed: boolean) => {
       if (confirmed) {
-        await this.store.deleteCr(cr.id);
-        this.notify(`Deleted ${cr.code}`);
+        try {
+          await this.store.deleteCr(cr.id);
+          this.notify(`Deleted ${cr.code}`);
+        } catch (err) {
+          this.notifyError(err, 'Failed to delete CR');
+        }
       }
     });
   }
 
   // --- Utilities ---
 
+  protected async refreshData(): Promise<void> {
+    await this.store.initialize(true);
+    this.notify('Refreshed from MySQL database');
+  }
+
   protected exportCsv(): void {
     const rows = this.filteredCrs();
-    const headers = [
-      'Project',
-      'CR Code',
-      'CR Name',
-      'CR Status',
-      'BRD Documents',
-      'Man-Days',
-      'Effort Breakdown Docs',
-      'Purchase Orders',
-      'SD Documents',
-      'SD Status',
-      'Dev Kick-Off Date',
-      'Development Status',
-      'Test Cases',
-      'UAT Status',
-      'Remarks',
-    ];
+    const canSeeFin = this.auth.canViewFinancials();
+    const headers = canSeeFin
+      ? [
+          'Project',
+          'CR Code',
+          'CR Name',
+          'CR Status',
+          'BRD Documents',
+          'Man-Days',
+          'Effort Breakdown Docs',
+          'Purchase Orders',
+          'SD Documents',
+          'SD Status',
+          'Dev Kick-Off Date',
+          'Development Status',
+          'Test Cases',
+          'UAT Status',
+          'Remarks',
+        ]
+      : [
+          'Project',
+          'CR Code',
+          'CR Name',
+          'CR Status',
+          'BRD Documents',
+          'SD Documents',
+          'SD Status',
+          'Dev Kick-Off Date',
+          'Development Status',
+          'Test Cases',
+          'UAT Status',
+          'Remarks',
+        ];
 
     const escape = (val: string | number | null | undefined) => {
       const str = val === null || val === undefined ? '' : String(val);
@@ -583,30 +670,44 @@ export class ProjectTrackerComponent implements OnInit {
 
     const csvLines = [
       headers.join(','),
-      ...rows.map((cr) =>
-        [
-          this.store.getProjectName(cr.projectId),
-          cr.code,
-          cr.name,
-          cr.crStatus,
-          joinNames(cr.brdDocument),
-          cr.manDays ?? '',
-          joinNames(cr.manDaysBreakdown),
-          joinNames(cr.purchaseOrder),
-          joinNames(cr.sdDocument),
-          cr.sdStatus,
-          cr.devKickOffDate ?? '',
-          cr.developmentStatus,
-          joinNames(cr.testCases),
-          cr.uatStatus,
-          cr.remarks,
-        ]
-          .map(escape)
-          .join(',')
-      ),
+      ...rows.map((cr) => {
+        const vals = canSeeFin
+          ? [
+              this.store.getProjectName(cr.projectId),
+              cr.code,
+              cr.name,
+              cr.crStatus,
+              joinNames(cr.brdDocument),
+              cr.manDays ?? '',
+              joinNames(cr.manDaysBreakdown),
+              joinNames(cr.purchaseOrder),
+              joinNames(cr.sdDocument),
+              cr.sdStatus,
+              cr.devKickOffDate ?? '',
+              cr.developmentStatus,
+              joinNames(cr.testCases),
+              cr.uatStatus,
+              cr.remarks,
+            ]
+          : [
+              this.store.getProjectName(cr.projectId),
+              cr.code,
+              cr.name,
+              cr.crStatus,
+              joinNames(cr.brdDocument),
+              joinNames(cr.sdDocument),
+              cr.sdStatus,
+              cr.devKickOffDate ?? '',
+              cr.developmentStatus,
+              joinNames(cr.testCases),
+              cr.uatStatus,
+              cr.remarks,
+            ];
+        return vals.map(escape).join(',');
+      }),
     ];
 
-    const scopeName = this.activeBucket()?.code ?? 'ALL_PROJECTS';
+    const scopeName = this.activeBucket()?.code ?? 'ALL_CRS';
     const blob = new Blob([csvLines.join('\n')], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
@@ -619,27 +720,6 @@ export class ProjectTrackerComponent implements OnInit {
     this.notify(`Exported ${rows.length} CRs to CSV`);
   }
 
-  protected confirmResetSampleData(): void {
-    const ref = this.dialog.open(ConfirmDialogComponent, {
-      data: {
-        title: 'Reset Sample Data',
-        message:
-          'Restore the 4 sample Projects (PTML, ONIC, JAZZ, Enterprise Core) and their 12 sample CRs? Any custom projects, CRs, or uploads saved in IndexedDB will be replaced.',
-        confirmLabel: 'Reset Data',
-        destructive: true,
-      } satisfies ConfirmDialogData,
-      panelClass: 'enterprise-dialog',
-    });
-
-    ref.afterClosed().subscribe(async (confirmed: boolean) => {
-      if (confirmed) {
-        this.clearFilters();
-        await this.store.resetSampleData();
-        this.notify('Sample projects & CRs restored');
-      }
-    });
-  }
-
   private notify(message: string): void {
     this.snackBar.open(message, undefined, {
       duration: 2400,
@@ -647,5 +727,10 @@ export class ProjectTrackerComponent implements OnInit {
       verticalPosition: 'bottom',
       panelClass: 'app-snackbar-success',
     });
+  }
+
+  private notifyError(err: unknown, fallback: string): void {
+    const msg = err instanceof HttpErrorResponse ? err.error?.message : null;
+    this.notify(msg || fallback);
   }
 }

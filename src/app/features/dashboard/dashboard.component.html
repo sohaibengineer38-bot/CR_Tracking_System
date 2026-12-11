@@ -4,8 +4,8 @@
       <h1>Unified CR Portfolio Dashboard</h1>
       <p class="subtitle">
         Consolidated overview across <strong>{{ stats().totalProjects }} Projects</strong> and
-        <strong>{{ stats().totalCrs }} Change Requests</strong> stored in local IndexedDB. Click any
-        KPI tile or Project row to drill into the tracker.
+        <strong>{{ stats().totalCrs }} Change Requests</strong> from MySQL. Click any KPI tile or
+        Project row to drill into the tracker.
       </p>
     </div>
     <div class="header-actions">
@@ -13,10 +13,12 @@
         <mat-icon>table_rows</mat-icon>
         Open CR Tracker
       </a>
-      <a mat-flat-button color="primary" routerLink="/crs/new">
-        <mat-icon>add</mat-icon>
-        New CR
-      </a>
+      @if (auth.canCreateCr()) {
+        <a mat-flat-button color="primary" routerLink="/crs/new">
+          <mat-icon>add</mat-icon>
+          New CR
+        </a>
+      }
     </div>
   </div>
 
@@ -29,7 +31,10 @@
       </div>
       <div class="kpi-number">{{ stats().totalCrs }}</div>
       <div class="kpi-sub">
-        {{ stats().totalProjects }} projects &middot; {{ stats().totalManDays }} MD
+        {{ stats().totalProjects }} projects
+        @if (auth.canViewFinancials()) {
+          &middot; {{ stats().totalManDays }} MD
+        }
       </div>
     </button>
 
@@ -39,7 +44,9 @@
         <span class="kpi-icon tone-blue"><mat-icon>autorenew</mat-icon></span>
       </div>
       <div class="kpi-number">{{ stats().inProgress }}</div>
-      <div class="kpi-sub">{{ stats().inProgressManDays }} MD active effort</div>
+      <div class="kpi-sub">
+        {{ auth.canViewFinancials() ? stats().inProgressManDays + ' MD active effort' : 'Active delivery items' }}
+      </div>
     </button>
 
     <button type="button" class="kpi-card" (click)="drillDown({ crStatus: 'Completed' })">
@@ -48,7 +55,9 @@
         <span class="kpi-icon tone-green"><mat-icon>check_circle</mat-icon></span>
       </div>
       <div class="kpi-number">{{ stats().completed }}</div>
-      <div class="kpi-sub">{{ stats().completedManDays }} MD delivered</div>
+      <div class="kpi-sub">
+        {{ auth.canViewFinancials() ? stats().completedManDays + ' MD delivered' : 'Delivered CRs' }}
+      </div>
     </button>
 
     <button type="button" class="kpi-card" (click)="drillDown({ crStatus: 'On Hold' })">
@@ -97,7 +106,9 @@
             <th class="num-col">On Hold</th>
             <th class="num-col">Pending SD</th>
             <th class="num-col">Pending UAT</th>
-            <th class="num-col">Total Effort</th>
+            @if (auth.canViewFinancials()) {
+              <th class="num-col">Total Effort</th>
+            }
           </tr>
         </thead>
         <tbody>
@@ -120,7 +131,9 @@
               <td class="num-col orange-num">{{ row.onHold }}</td>
               <td class="num-col amber-num">{{ row.pendingSdSignOff }}</td>
               <td class="num-col purple-num">{{ row.pendingUat }}</td>
-              <td class="num-col"><strong>{{ row.totalManDays }} MD</strong></td>
+              @if (auth.canViewFinancials()) {
+                <td class="num-col"><strong>{{ row.totalManDays }} MD</strong></td>
+              }
             </tr>
           }
         </tbody>
@@ -132,7 +145,7 @@
   <div class="panel coverage-panel">
     <div class="panel-header">
       <h2>Document Attachment Readiness (All CRs)</h2>
-      <span class="panel-meta">Multi-version artifacts persisted in IndexedDB</span>
+      <span class="panel-meta">Multi-version artifacts stored on server</span>
     </div>
     <div class="coverage-grid">
       <div class="coverage-item">
@@ -148,34 +161,36 @@
         </div>
       </div>
 
-      <div class="coverage-item">
-        <div class="coverage-head">
-          <span>Effort Breakdowns</span>
-          <strong>
-            {{ stats().manDaysDocAttachedCount }} / {{ stats().totalCrs }}
-            ({{ docPct(stats().manDaysDocAttachedCount) }}%)
-          </strong>
+      @if (auth.canViewFinancials()) {
+        <div class="coverage-item">
+          <div class="coverage-head">
+            <span>Effort Breakdowns</span>
+            <strong>
+              {{ stats().manDaysDocAttachedCount }} / {{ stats().totalCrs }}
+              ({{ docPct(stats().manDaysDocAttachedCount) }}%)
+            </strong>
+          </div>
+          <div class="bar-track">
+            <div
+              class="bar-fill amber"
+              [style.width.%]="docPct(stats().manDaysDocAttachedCount)"
+            ></div>
+          </div>
         </div>
-        <div class="bar-track">
-          <div
-            class="bar-fill amber"
-            [style.width.%]="docPct(stats().manDaysDocAttachedCount)"
-          ></div>
-        </div>
-      </div>
 
-      <div class="coverage-item">
-        <div class="coverage-head">
-          <span>Purchase Orders</span>
-          <strong>
-            {{ stats().poAttachedCount }} / {{ stats().totalCrs }}
-            ({{ docPct(stats().poAttachedCount) }}%)
-          </strong>
+        <div class="coverage-item">
+          <div class="coverage-head">
+            <span>Purchase Orders</span>
+            <strong>
+              {{ stats().poAttachedCount }} / {{ stats().totalCrs }}
+              ({{ docPct(stats().poAttachedCount) }}%)
+            </strong>
+          </div>
+          <div class="bar-track">
+            <div class="bar-fill blue" [style.width.%]="docPct(stats().poAttachedCount)"></div>
+          </div>
         </div>
-        <div class="bar-track">
-          <div class="bar-fill blue" [style.width.%]="docPct(stats().poAttachedCount)"></div>
-        </div>
-      </div>
+      }
 
       <div class="coverage-item">
         <div class="coverage-head">
@@ -303,7 +318,9 @@
                 <th>Project / CR</th>
                 <th>Status</th>
                 <th>Pending Gate</th>
-                <th class="num-col">MD</th>
+                @if (auth.canViewFinancials()) {
+                  <th class="num-col">MD</th>
+                }
               </tr>
             </thead>
             <tbody>
@@ -322,7 +339,9 @@
                     <app-status-badge [status]="item.cr.crStatus" />
                   </td>
                   <td class="reason-cell">{{ item.reason }}</td>
-                  <td class="md-cell">{{ item.cr.manDays ?? '—' }}</td>
+                  @if (auth.canViewFinancials()) {
+                    <td class="md-cell">{{ item.cr.manDays ?? '—' }}</td>
+                  }
                 </tr>
               }
             </tbody>

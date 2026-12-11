@@ -28,14 +28,18 @@
       </div>
 
       <div class="header-actions">
-        <a mat-stroked-button [routerLink]="['/crs', c.id, 'edit']">
-          <mat-icon>edit</mat-icon>
-          Edit CR
-        </a>
-        <button mat-stroked-button class="delete-btn" (click)="deleteCr(c)">
-          <mat-icon>delete_outline</mat-icon>
-          Delete
-        </button>
+        @if (auth.canCreateCr()) {
+          <a mat-stroked-button [routerLink]="['/crs', c.id, 'edit']">
+            <mat-icon>edit</mat-icon>
+            Edit CR
+          </a>
+        }
+        @if (auth.canDelete()) {
+          <button mat-stroked-button class="delete-btn" (click)="deleteCr(c)">
+            <mat-icon>delete_outline</mat-icon>
+            Delete
+          </button>
+        }
       </div>
     </div>
 
@@ -72,12 +76,14 @@
             <span class="info-label">CR Status</span>
             <app-status-badge [status]="c.crStatus" />
           </div>
-          <div class="info-item">
-            <span class="info-label">Estimated Effort</span>
-            <span class="info-value">
-              {{ c.manDays !== null ? c.manDays + ' Man-Days' : 'Not Estimated' }}
-            </span>
-          </div>
+          @if (auth.canViewFinancials()) {
+            <div class="info-item">
+              <span class="info-label">Estimated Effort</span>
+              <span class="info-value">
+                {{ c.manDays !== null ? c.manDays + ' Man-Days' : 'Not Estimated' }}
+              </span>
+            </div>
+          }
           <div class="info-item">
             <span class="info-label">SD Status</span>
             <app-status-badge [status]="c.sdStatus" />
@@ -114,7 +120,7 @@
         <h2 class="panel-title">Attached Documents &amp; Versions</h2>
 
         <div class="docs-list">
-          @for (cat of categories; track cat) {
+          @for (cat of visibleCategories(); track cat) {
             <div class="doc-row">
               <input
                 #fileInput
@@ -139,15 +145,17 @@
                   }
                 </div>
 
-                <button
-                  mat-stroked-button
-                  class="add-ver-btn"
-                  type="button"
-                  (click)="fileInput.click()"
-                >
-                  <mat-icon>add</mat-icon>
-                  Add File(s)
-                </button>
+                @if (auth.canUploadCategory(cat)) {
+                  <button
+                    mat-stroked-button
+                    class="add-ver-btn"
+                    type="button"
+                    (click)="fileInput.click()"
+                  >
+                    <mat-icon>add</mat-icon>
+                    Add File(s)
+                  </button>
+                }
               </div>
 
               @if (getDocs(c, cat).length > 0) {
@@ -184,14 +192,16 @@
                         >
                           <mat-icon>download</mat-icon>
                         </button>
-                        <button
-                          type="button"
-                          class="mini-action danger"
-                          matTooltip="Remove"
-                          (click)="removeDoc(c, cat, doc)"
-                        >
-                          <mat-icon>delete_outline</mat-icon>
-                        </button>
+                        @if (auth.canDelete()) {
+                          <button
+                            type="button"
+                            class="mini-action danger"
+                            matTooltip="Remove"
+                            (click)="removeDoc(c, cat, doc)"
+                          >
+                            <mat-icon>delete_outline</mat-icon>
+                          </button>
+                        }
                       </div>
                     </div>
                   }

@@ -475,7 +475,7 @@ export class DocumentPreviewDialogComponent implements OnInit, OnDestroy {
     if (this.data.directFile) {
       await this.renderBlob(this.data.directFile, this.activeMeta());
     } else {
-      await this.loadFromIndexedDb(this.activeMeta().id);
+      await this.loadFromServer(this.activeMeta());
     }
   }
 
@@ -486,21 +486,17 @@ export class DocumentPreviewDialogComponent implements OnInit, OnDestroy {
   protected async selectVersion(ver: DocumentAttachmentMeta): Promise<void> {
     if (ver.id === this.activeMeta().id) return;
     this.activeMeta.set(ver);
-    await this.loadFromIndexedDb(ver.id);
+    await this.loadFromServer(ver);
   }
 
-  private async loadFromIndexedDb(docId: string): Promise<void> {
+  private async loadFromServer(meta: DocumentAttachmentMeta): Promise<void> {
     this.loading.set(true);
     this.errorMessage.set(null);
     try {
-      const record = await this.store.getDocumentRecord(docId);
-      if (!record) {
-        this.errorMessage.set('Document binary could not be found in local IndexedDB.');
-        return;
-      }
-      await this.renderBlob(record.blob, record);
+      const blob = await this.store.fetchDocumentBlob(meta.id);
+      await this.renderBlob(blob, meta);
     } catch {
-      this.errorMessage.set('Failed to read document from local storage.');
+      this.errorMessage.set('Could not load document from server (or access is restricted for your role).');
     } finally {
       this.loading.set(false);
     }
@@ -559,7 +555,7 @@ export class DocumentPreviewDialogComponent implements OnInit, OnDestroy {
     if (updatedList.length > 0) {
       this.versions.set(updatedList);
       this.activeMeta.set(updatedList[0]);
-      await this.loadFromIndexedDb(updatedList[0].id);
+      await this.loadFromServer(updatedList[0]);
     }
   }
 

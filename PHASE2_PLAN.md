@@ -11,8 +11,8 @@ Because you already have **Visual Studio** and **Microsoft SQL Server** installe
 | Layer | Technology | Why It Fits Your Setup |
 |---|---|---|
 | **Frontend** | Angular 22 + Angular Material (existing Phase 1 app) | Zero UI rewrite — replace IndexedDB calls in `ProjectStoreService` with HTTP API calls. |
-| **Backend API** | **ASP.NET Core Web API (.NET 8 / .NET 9, C#)** | Runs natively on your Windows Office PC (IIS / Windows Service) **and** on any Linux/Windows Cloud VPS. |
-| **Database** | **Microsoft SQL Server** (Express / LocalDB on office PC) + EF Core | Already installed on your PC; clean Entity Framework Core migrations for easy backup & cloud migration. |
+| **Backend API** | **ASP.NET Core Web API (.NET 10, C#)** | Runs natively in Visual Studio, on your Windows Office PC (IIS / Windows Service), **and** on any Linux/Windows Cloud VPS. |
+| **Database** | **MySQL 8 / 9** (`MySqlConnector` + `Dapper`) | Preferred database; runs locally on your Office PC and natively on GoDaddy, Hostinger, and cloud VPS hosts. |
 | **Authentication** | **JWT Bearer Auth** + **BCrypt / ASP.NET PasswordHasher** | Stateless, secure login via `username` (case-insensitive) + password; passwords are never stored in plain text. |
 | **File Storage** | Local server disk folder behind `IFileStorageService` | Stores unlimited file versions per CR cleanly on disk today; swappable to cloud/VPS storage later without changing business code. |
 

@@ -1,4 +1,4 @@
-import { Component, computed, inject } from '@angular/core';
+import { Component, OnInit, computed, inject } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { Router, RouterLink } from '@angular/router';
 import { MatButtonModule } from '@angular/material/button';
@@ -14,6 +14,7 @@ import {
   isPendingUat,
 } from '../../core/models/project.model';
 import { ProjectStoreService } from '../../core/services/project-store.service';
+import { AuthService } from '../../core/services/auth.service';
 import { StatusBadgeComponent } from '../../shared/components/status-badge/status-badge.component';
 
 interface BreakdownRow {
@@ -30,9 +31,14 @@ interface BreakdownRow {
   templateUrl: './dashboard.component.html',
   styleUrl: './dashboard.component.scss',
 })
-export class DashboardComponent {
+export class DashboardComponent implements OnInit {
   protected readonly store = inject(ProjectStoreService);
+  protected readonly auth = inject(AuthService);
   private readonly router = inject(Router);
+
+  ngOnInit(): void {
+    this.store.initialize();
+  }
 
   protected readonly stats = this.store.dashboardStats;
   protected readonly projectSummaries = this.store.projectSummaries;
@@ -106,6 +112,7 @@ export class DashboardComponent {
   protected readonly attentionCrs = computed<
     Array<{ cr: ChangeRequestRecord; projectName: string; reason: string }>
   >(() => {
+    const canSeeFin = this.auth.canViewFinancials();
     return this.store
       .crs()
       .filter(
@@ -114,13 +121,13 @@ export class DashboardComponent {
           c.crStatus !== 'Cancelled' &&
           (isPendingSdSignOff(c) ||
             isPendingUat(c) ||
-            c.purchaseOrder.length === 0 ||
+            (canSeeFin && c.purchaseOrder.length === 0) ||
             c.crStatus === 'On Hold')
       )
       .map((cr) => {
         const reasons: string[] = [];
         if (cr.brdDocument.length === 0) reasons.push('Missing BRD');
-        if (cr.purchaseOrder.length === 0) reasons.push('Awaiting PO');
+        if (canSeeFin && cr.purchaseOrder.length === 0) reasons.push('Awaiting PO');
         if (isPendingSdSignOff(cr)) reasons.push(`SD: ${cr.sdStatus}`);
         if (isPendingUat(cr)) reasons.push(`UAT: ${cr.uatStatus}`);
         if (cr.crStatus === 'On Hold') reasons.push('On Hold');

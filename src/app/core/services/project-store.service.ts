@@ -1,25 +1,22 @@
 import { Injectable, computed, inject, signal } from '@angular/core';
+import { HttpClient } from '@angular/common/http';
+import { firstValueFrom } from 'rxjs';
 import {
   ALL_DOCUMENT_CATEGORIES,
   ChangeRequestRecord,
   CrFormValue,
-  CrStatus,
   DashboardStats,
   DocumentAttachmentMeta,
   DocumentCategory,
   ProjectBucket,
   ProjectSummaryRow,
-  StoredDocumentRecord,
   TrackerFilterPreset,
   TrackerTabId,
   computeCrStats,
   isPendingSdSignOff,
   isPendingUat,
 } from '../models/project.model';
-import { IndexedDbService } from './indexed-db.service';
-import { buildSampleSeedData } from '../data/sample-projects';
-
-const SEEDED_META_KEY = 'hierarchy_seeded_v3';
+import { AuthService } from './auth.service';
 
 function sortMostRecentFirst(list: ChangeRequestRecord[]): ChangeRequestRecord[] {
   return [...list].sort((a, b) => {
@@ -31,63 +28,18 @@ function sortMostRecentFirst(list: ChangeRequestRecord[]): ChangeRequestRecord[]
   });
 }
 
-function normalizeDocField(
-  raw: DocumentAttachmentMeta | DocumentAttachmentMeta[] | null | undefined
-): DocumentAttachmentMeta[] {
-  if (!raw) return [];
-  if (Array.isArray(raw)) return raw;
-  return [raw];
-}
-
-function normalizeCrRecord(
-  raw: Record<string, unknown>,
-  fallbackProjectId: string
-): ChangeRequestRecord {
-  const status = (raw['crStatus'] ?? raw['projectStatus'] ?? 'Not Started') as CrStatus;
-  return {
-    id: String(raw['id']),
-    projectId: String(raw['projectId'] || fallbackProjectId),
-    code: String(raw['code'] ?? 'CR-001'),
-    name: String(raw['name'] ?? 'Untitled CR'),
-    crStatus: status,
-    brdDocument: normalizeDocField(
-      raw['brdDocument'] as DocumentAttachmentMeta | DocumentAttachmentMeta[] | null | undefined
-    ),
-    manDays:
-      raw['manDays'] !== null && raw['manDays'] !== undefined ? Number(raw['manDays']) : null,
-    manDaysBreakdown: normalizeDocField(
-      raw['manDaysBreakdown'] as DocumentAttachmentMeta | DocumentAttachmentMeta[] | null | undefined
-    ),
-    purchaseOrder: normalizeDocField(
-      raw['purchaseOrder'] as DocumentAttachmentMeta | DocumentAttachmentMeta[] | null | undefined
-    ),
-    sdDocument: normalizeDocField(
-      raw['sdDocument'] as DocumentAttachmentMeta | DocumentAttachmentMeta[] | null | undefined
-    ),
-    sdStatus: (raw['sdStatus'] as ChangeRequestRecord['sdStatus']) ?? 'Not Started',
-    devKickOffDate: (raw['devKickOffDate'] as string | null) ?? null,
-    developmentStatus:
-      (raw['developmentStatus'] as ChangeRequestRecord['developmentStatus']) ?? 'Not Started',
-    testCases: normalizeDocField(
-      raw['testCases'] as DocumentAttachmentMeta | DocumentAttachmentMeta[] | null | undefined
-    ),
-    uatStatus: (raw['uatStatus'] as ChangeRequestRecord['uatStatus']) ?? 'Not Started',
-    remarks: String(raw['remarks'] ?? ''),
-    createdAt: String(raw['createdAt'] ?? new Date().toISOString()),
-    updatedAt: String(raw['updatedAt'] ?? new Date().toISOString()),
-  };
-}
-
 @Injectable({ providedIn: 'root' })
 export class ProjectStoreService {
-  private readonly db = inject(IndexedDbService);
+  private readonly http = inject(HttpClient);
+  private readonly auth = inject(AuthService);
 
   private readonly _projectBuckets = signal<ProjectBucket[]>([]);
   private readonly _crs = signal<ChangeRequestRecord[]>([]);
   private readonly _activeProjectTabId = signal<TrackerTabId>('ALL');
-  private readonly _loading = signal<boolean>(true);
+  private readonly _loading = signal<boolean>(false);
   private readonly _error = signal<string | null>(null);
   private readonly _pendingFilterPreset = signal<TrackerFilterPreset | null>(null);
+  private loaded = false;
 
   readonly projectBuckets = this._projectBuckets.asReadonly();
   readonly crs = this._crs.asReadonly();
@@ -113,7 +65,7 @@ export class ProjectStoreService {
     return counts;
   });
 
-  /** Per-project summary rows for the unified Dashboard */
+  /** Per-project summary rows for the unified Dashboard & All Projects tab */
   readonly projectSummaries = computed<ProjectSummaryRow[]>(() => {
     const buckets = this._projectBuckets();
     const allCrs = this._crs();
@@ -149,81 +101,51 @@ export class ProjectStoreService {
     });
   });
 
-  private initPromise: Promise<void> | null = null;
-
-  initialize(): Promise<void> {
-    if (this.initPromise) {
-      return this.initPromise;
+  async initialize(forceRefresh = false): Promise<void> {
+    if (!this.auth.isAuthenticated()) {
+      this.clearState();
+      return;
+    }
+    if (this.loaded && !forceRefresh) {
+      return;
     }
 
-    this.initPromise = this.loadFromIndexedDb();
-    return this.initPromise;
-  }
-
-  private async loadFromIndexedDb(): Promise<void> {
     this._loading.set(true);
     this._error.set(null);
     try {
-      const seededV3 = await this.db.getMeta<boolean>(SEEDED_META_KEY);
-      let buckets = await this.db.getAllProjectBuckets();
-      const rawCrs = (await this.db.getAllCrs()) as unknown as Record<string, unknown>[];
-
-      if (!seededV3) {
-        // Detect if user had any custom CRs created in earlier prototype versions
-        const customLegacyCrs = rawCrs.filter((r) => {
-          const id = String(r['id'] ?? '');
-          return id.length > 0 && !/^proj-0\d{2}$/.test(id);
-        });
-
-        await this.db.clearAll();
-        const bundle = buildSampleSeedData();
-
-        if (customLegacyCrs.length > 0) {
-          const now = new Date().toISOString();
-          const legacyBucket: ProjectBucket = {
-            id: 'bucket-custom',
-            name: 'General',
-            code: 'GEN',
-            description: 'Previously saved CR records migrated from earlier version',
-            createdAt: now,
-            updatedAt: now,
-          };
-          bundle.projectBuckets.unshift(legacyBucket);
-          const migratedCustom = customLegacyCrs.map((raw) =>
-            normalizeCrRecord(raw, legacyBucket.id)
-          );
-          bundle.crs.unshift(...migratedCustom);
-        }
-
-        await this.db.saveProjectBucketsBulk(bundle.projectBuckets);
-        await this.db.saveCrsBulk(bundle.crs);
-        await this.db.saveDocumentsBulk(bundle.documents);
-        await this.db.setMeta(SEEDED_META_KEY, true);
-
-        buckets = bundle.projectBuckets;
-        this._projectBuckets.set(buckets);
-        this._crs.set(sortMostRecentFirst(bundle.crs));
-        this._activeProjectTabId.set(buckets[0]?.id ?? 'ALL');
-        return;
-      }
-
-      buckets.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
-      const fallbackBucketId = buckets[0]?.id ?? '';
-      const normalizedCrs = rawCrs.map((raw) => normalizeCrRecord(raw, fallbackBucketId));
+      const [buckets, crs] = await Promise.all([
+        firstValueFrom(this.http.get<ProjectBucket[]>('/api/projects')),
+        firstValueFrom(this.http.get<ChangeRequestRecord[]>('/api/crs')),
+      ]);
 
       this._projectBuckets.set(buckets);
-      this._crs.set(sortMostRecentFirst(normalizedCrs));
+      this._crs.set(sortMostRecentFirst(crs));
+      this.loaded = true;
 
       const currentTab = this._activeProjectTabId();
-      if (currentTab === 'ALL' && buckets.length > 0) {
+      if (
+        currentTab !== 'PROJECTS' &&
+        currentTab !== 'ALL' &&
+        !buckets.some((b) => b.id === currentTab)
+      ) {
+        this._activeProjectTabId.set(buckets[0]?.id ?? 'ALL');
+      } else if (currentTab === 'ALL' && buckets.length > 0 && !forceRefresh) {
         this._activeProjectTabId.set(buckets[0].id);
       }
     } catch (err) {
-      console.error('Failed to initialize IndexedDB store', err);
-      this._error.set('Could not access local IndexedDB storage.');
+      console.error('Failed to load projects/CRs from API', err);
+      this._error.set('Could not load data from the backend API.');
     } finally {
       this._loading.set(false);
     }
+  }
+
+  clearState(): void {
+    this.loaded = false;
+    this._projectBuckets.set([]);
+    this._crs.set([]);
+    this._activeProjectTabId.set('ALL');
+    this._error.set(null);
   }
 
   setActiveProjectTab(projectId: TrackerTabId): void {
@@ -272,64 +194,34 @@ export class ProjectStoreService {
     return `${prefix}${String(maxNum + 1).padStart(3, '0')}`;
   }
 
-  // --- Project Bucket CRUD ---
+  // --- Project Bucket CRUD (Super Admin only on backend) ---
 
   async createProjectBucket(input: {
     name: string;
     code: string;
     description: string;
   }): Promise<ProjectBucket> {
-    const now = new Date().toISOString();
-    const cleanedName = input.name.trim();
-    const cleanedCode =
-      input.code.trim().toUpperCase() ||
-      cleanedName
-        .replace(/[^A-Za-z0-9]/g, '')
-        .slice(0, 6)
-        .toUpperCase() ||
-      'PRJ';
-
-    const bucket: ProjectBucket = {
-      id: `bucket-${crypto.randomUUID()}`,
-      name: cleanedName,
-      code: cleanedCode,
-      description: input.description.trim(),
-      createdAt: now,
-      updatedAt: now,
-    };
-
-    await this.db.saveProjectBucket(bucket);
-    this._projectBuckets.update((list) => [...list, bucket]);
-    this._activeProjectTabId.set(bucket.id);
-    return bucket;
+    const created = await firstValueFrom(
+      this.http.post<ProjectBucket>('/api/projects', input)
+    );
+    this._projectBuckets.update((list) => [...list, created]);
+    this._activeProjectTabId.set(created.id);
+    return created;
   }
 
   async updateProjectBucket(
     projectId: string,
     patch: { name: string; code: string; description: string }
-  ): Promise<ProjectBucket | null> {
-    const existing = this.getProjectBucketById(projectId);
-    if (!existing) return null;
-
-    const updated: ProjectBucket = {
-      ...existing,
-      name: patch.name.trim(),
-      code: patch.code.trim().toUpperCase() || existing.code,
-      description: patch.description.trim(),
-      updatedAt: new Date().toISOString(),
-    };
-
-    await this.db.saveProjectBucket(updated);
+  ): Promise<ProjectBucket> {
+    const updated = await firstValueFrom(
+      this.http.put<ProjectBucket>(`/api/projects/${projectId}`, patch)
+    );
     this._projectBuckets.update((list) => list.map((b) => (b.id === projectId ? updated : b)));
     return updated;
   }
 
   async deleteProjectBucket(projectId: string): Promise<void> {
-    const childCrIds = this._crs()
-      .filter((c) => c.projectId === projectId)
-      .map((c) => c.id);
-
-    await this.db.deleteProjectBucket(projectId, childCrIds);
+    await firstValueFrom(this.http.delete<void>(`/api/projects/${projectId}`));
     this._projectBuckets.update((list) => list.filter((b) => b.id !== projectId));
     this._crs.update((list) => list.filter((c) => c.projectId !== projectId));
 
@@ -345,48 +237,34 @@ export class ProjectStoreService {
     formValue: CrFormValue,
     stagedFiles?: Partial<Record<DocumentCategory, File[]>>
   ): Promise<ChangeRequestRecord> {
-    const now = new Date().toISOString();
-    const id = `cr-${crypto.randomUUID()}`;
+    let created = await firstValueFrom(
+      this.http.post<ChangeRequestRecord>('/api/crs', {
+        projectId: formValue.projectId,
+        code: formValue.code.trim(),
+        name: formValue.name.trim(),
+        crStatus: formValue.crStatus,
+        manDays: formValue.manDays,
+        sdStatus: formValue.sdStatus,
+        devKickOffDate: formValue.devKickOffDate,
+        developmentStatus: formValue.developmentStatus,
+        uatStatus: formValue.uatStatus,
+        remarks: formValue.remarks?.trim() ?? '',
+      })
+    );
 
-    const cr: ChangeRequestRecord = {
-      id,
-      projectId: formValue.projectId,
-      code: formValue.code.trim() || this.generateNextCrCode(formValue.projectId),
-      name: formValue.name.trim(),
-      crStatus: formValue.crStatus,
-      brdDocument: [],
-      manDays:
-        formValue.manDays !== null && formValue.manDays !== undefined
-          ? Number(formValue.manDays)
-          : null,
-      manDaysBreakdown: [],
-      purchaseOrder: [],
-      sdDocument: [],
-      sdStatus: formValue.sdStatus,
-      devKickOffDate: formValue.devKickOffDate || null,
-      developmentStatus: formValue.developmentStatus,
-      testCases: [],
-      uatStatus: formValue.uatStatus,
-      remarks: formValue.remarks?.trim() ?? '',
-      createdAt: now,
-      updatedAt: now,
-    };
-
-    for (const category of ALL_DOCUMENT_CATEGORIES) {
-      const files = stagedFiles?.[category] ?? [];
-      const metas: DocumentAttachmentMeta[] = [];
-      for (const file of files) {
-        const storedDoc = this.buildStoredDocument(id, category, file, now);
-        await this.db.saveDocument(storedDoc);
-        metas.unshift(this.extractMeta(storedDoc));
+    if (stagedFiles) {
+      for (const category of ALL_DOCUMENT_CATEGORIES) {
+        const files = stagedFiles[category] ?? [];
+        if (files.length > 0) {
+          const docs = await this.uploadFilesToServer(created.id, category, files);
+          created = { ...created, [category]: docs };
+        }
       }
-      cr[category] = metas;
     }
 
-    await this.db.saveCr(cr);
-    this._crs.update((list) => sortMostRecentFirst([cr, ...list]));
-    this._activeProjectTabId.set(cr.projectId);
-    return cr;
+    this._crs.update((list) => sortMostRecentFirst([created, ...list]));
+    this._activeProjectTabId.set(created.projectId);
+    return created;
   }
 
   async updateCr(
@@ -395,47 +273,74 @@ export class ProjectStoreService {
     stagedAdds?: Partial<Record<DocumentCategory, File[]>>,
     stagedRemovals?: Partial<Record<DocumentCategory, string[]>>
   ): Promise<ChangeRequestRecord | null> {
-    const existing = this.getCrById(crId);
-    if (!existing) return null;
+    const payload: Record<string, unknown> = {};
 
-    const now = new Date().toISOString();
-    const updated: ChangeRequestRecord = {
-      ...existing,
-      ...patch,
-      id: existing.id,
-      createdAt: existing.createdAt,
-      updatedAt: now,
-    };
-
-    for (const category of ALL_DOCUMENT_CATEGORIES) {
-      let docs = [...updated[category]];
-
-      const removeIds = stagedRemovals?.[category] ?? [];
-      if (removeIds.length > 0) {
-        const removeSet = new Set(removeIds);
-        for (const docId of removeIds) {
-          await this.db.deleteDocument(docId);
-        }
-        docs = docs.filter((d) => !removeSet.has(d.id));
+    if ('projectId' in patch) payload['projectId'] = patch.projectId;
+    if ('code' in patch) payload['code'] = patch.code;
+    if ('name' in patch) payload['name'] = patch.name;
+    if ('crStatus' in patch) payload['crStatus'] = patch.crStatus;
+    if ('manDays' in patch) {
+      if (patch.manDays === null) {
+        payload['clearManDays'] = true;
+      } else {
+        payload['manDays'] = patch.manDays;
       }
-
-      const newFiles = stagedAdds?.[category] ?? [];
-      for (const file of newFiles) {
-        const storedDoc = this.buildStoredDocument(crId, category, file, now);
-        await this.db.saveDocument(storedDoc);
-        docs.unshift(this.extractMeta(storedDoc));
+    }
+    if ('sdStatus' in patch) payload['sdStatus'] = patch.sdStatus;
+    if ('devKickOffDate' in patch) {
+      if (patch.devKickOffDate === null) {
+        payload['clearDevKickOffDate'] = true;
+      } else {
+        payload['devKickOffDate'] = patch.devKickOffDate;
       }
+    }
+    if ('developmentStatus' in patch) payload['developmentStatus'] = patch.developmentStatus;
+    if ('uatStatus' in patch) payload['uatStatus'] = patch.uatStatus;
+    if ('remarks' in patch) payload['remarks'] = patch.remarks;
 
-      updated[category] = docs;
+    let updated: ChangeRequestRecord | undefined;
+    if (Object.keys(payload).length > 0) {
+      updated = await firstValueFrom(
+        this.http.patch<ChangeRequestRecord>(`/api/crs/${crId}`, payload)
+      );
+    } else {
+      updated = this.getCrById(crId);
     }
 
-    await this.db.saveCr(updated);
-    this._crs.update((list) => list.map((c) => (c.id === crId ? updated : c)));
+    if (!updated) return null;
+
+    if (stagedRemovals) {
+      for (const category of ALL_DOCUMENT_CATEGORIES) {
+        const removeIds = stagedRemovals[category] ?? [];
+        for (const docId of removeIds) {
+          await firstValueFrom(this.http.delete<void>(`/api/documents/${docId}`));
+        }
+        if (removeIds.length > 0) {
+          const removeSet = new Set(removeIds);
+          updated = {
+            ...updated,
+            [category]: updated[category].filter((d) => !removeSet.has(d.id)),
+          };
+        }
+      }
+    }
+
+    if (stagedAdds) {
+      for (const category of ALL_DOCUMENT_CATEGORIES) {
+        const files = stagedAdds[category] ?? [];
+        if (files.length > 0) {
+          const docs = await this.uploadFilesToServer(crId, category, files);
+          updated = { ...updated, [category]: docs };
+        }
+      }
+    }
+
+    this._crs.update((list) => list.map((c) => (c.id === crId ? updated! : c)));
     return updated;
   }
 
   async deleteCr(crId: string): Promise<void> {
-    await this.db.deleteCr(crId);
+    await firstValueFrom(this.http.delete<void>(`/api/crs/${crId}`));
     this._crs.update((list) => list.filter((c) => c.id !== crId));
   }
 
@@ -445,8 +350,13 @@ export class ProjectStoreService {
     files: File[]
   ): Promise<DocumentAttachmentMeta[]> {
     if (files.length === 0) return [];
-    const updated = await this.updateCr(crId, {}, { [category]: files });
-    return updated ? updated[category] : [];
+    const docs = await this.uploadFilesToServer(crId, category, files);
+    this._crs.update((list) =>
+      list.map((c) =>
+        c.id === crId ? { ...c, [category]: docs, updatedAt: new Date().toISOString() } : c
+      )
+    );
+    return docs;
   }
 
   async removeDocument(
@@ -454,86 +364,61 @@ export class ProjectStoreService {
     category: DocumentCategory,
     docId: string
   ): Promise<void> {
-    await this.updateCr(crId, {}, undefined, { [category]: [docId] });
+    await firstValueFrom(this.http.delete<void>(`/api/documents/${docId}`));
+    this._crs.update((list) =>
+      list.map((c) =>
+        c.id === crId
+          ? {
+              ...c,
+              [category]: c[category].filter((d) => d.id !== docId),
+              updatedAt: new Date().toISOString(),
+            }
+          : c
+      )
+    );
   }
 
-  async getDocumentRecord(docId: string): Promise<StoredDocumentRecord | undefined> {
-    return this.db.getDocument(docId);
+  async fetchDocumentBlob(docId: string): Promise<Blob> {
+    return firstValueFrom(
+      this.http.get(`/api/documents/${docId}/download?inline=true`, {
+        responseType: 'blob',
+      })
+    );
   }
 
-  async downloadDocument(docId: string): Promise<boolean> {
-    const doc = await this.db.getDocument(docId);
-    if (!doc) return false;
-
-    const url = URL.createObjectURL(doc.blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = doc.fileName;
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
-    return true;
-  }
-
-  async resetSampleData(): Promise<void> {
-    this._loading.set(true);
+  async downloadDocument(docId: string, fileName?: string): Promise<boolean> {
     try {
-      await this.db.clearAll();
-      const bundle = buildSampleSeedData();
-      await this.db.saveProjectBucketsBulk(bundle.projectBuckets);
-      await this.db.saveCrsBulk(bundle.crs);
-      await this.db.saveDocumentsBulk(bundle.documents);
-      await this.db.setMeta(SEEDED_META_KEY, true);
-      this._projectBuckets.set(bundle.projectBuckets);
-      this._crs.set(sortMostRecentFirst(bundle.crs));
-      this._activeProjectTabId.set(bundle.projectBuckets[0]?.id ?? 'ALL');
-    } finally {
-      this._loading.set(false);
+      const blob = await firstValueFrom(
+        this.http.get(`/api/documents/${docId}/download`, { responseType: 'blob' })
+      );
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = fileName || 'document';
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      return true;
+    } catch {
+      return false;
     }
   }
 
-  private buildStoredDocument(
+  private async uploadFilesToServer(
     crId: string,
     category: DocumentCategory,
-    file: File,
-    uploadedAt: string
-  ): StoredDocumentRecord {
-    return {
-      id: `doc-${crypto.randomUUID()}`,
-      crId,
-      category,
-      fileName: file.name,
-      mimeType: file.type || this.inferMimeType(file.name),
-      size: file.size,
-      uploadedAt,
-      blob: file,
-    };
-  }
-
-  private extractMeta(doc: StoredDocumentRecord): DocumentAttachmentMeta {
-    return {
-      id: doc.id,
-      category: doc.category,
-      fileName: doc.fileName,
-      mimeType: doc.mimeType,
-      size: doc.size,
-      uploadedAt: doc.uploadedAt,
-    };
-  }
-
-  private inferMimeType(fileName: string): string {
-    const lower = fileName.toLowerCase();
-    if (lower.endsWith('.pdf')) return 'application/pdf';
-    if (lower.endsWith('.png')) return 'image/png';
-    if (lower.endsWith('.jpg') || lower.endsWith('.jpeg')) return 'image/jpeg';
-    if (lower.endsWith('.webp')) return 'image/webp';
-    if (lower.endsWith('.csv')) return 'text/csv';
-    if (lower.endsWith('.txt')) return 'text/plain';
-    if (lower.endsWith('.docx'))
-      return 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
-    if (lower.endsWith('.xlsx'))
-      return 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
-    return 'application/octet-stream';
+    files: File[]
+  ): Promise<DocumentAttachmentMeta[]> {
+    const formData = new FormData();
+    for (const file of files) {
+      formData.append('files', file, file.name);
+    }
+    return firstValueFrom(
+      this.http.post<DocumentAttachmentMeta[]>(
+        `/api/crs/${crId}/documents/${category}`,
+        formData
+      )
+    );
   }
 }

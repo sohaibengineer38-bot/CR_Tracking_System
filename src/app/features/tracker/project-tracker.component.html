@@ -20,7 +20,7 @@
             <span class="tab-badge">{{ store.crCountByProject()[bucket.id] ?? 0 }}</span>
           </button>
 
-          @if (store.activeProjectTabId() === bucket.id) {
+          @if (store.activeProjectTabId() === bucket.id && auth.canManageProjects()) {
             <button
               type="button"
               class="tab-manage-btn"
@@ -79,15 +79,17 @@
       </button>
     </div>
 
-    <button
-      type="button"
-      class="add-project-tab-btn"
-      matTooltip="Add a new project bucket tab"
-      (click)="openCreateProjectBucket()"
-    >
-      <mat-icon>create_new_folder</mat-icon>
-      <span>New Project</span>
-    </button>
+    @if (auth.canManageProjects()) {
+      <button
+        type="button"
+        class="add-project-tab-btn"
+        matTooltip="Add a new project bucket tab"
+        (click)="openCreateProjectBucket()"
+      >
+        <mat-icon>create_new_folder</mat-icon>
+        <span>New Project</span>
+      </button>
+    }
   </div>
 
   @if (isProjectsView()) {
@@ -101,10 +103,12 @@
             {{ store.crs().length }} CRs in total. Click a project to open its CR tab.
           </p>
         </div>
-        <button mat-flat-button color="primary" (click)="openCreateProjectBucket()">
-          <mat-icon>create_new_folder</mat-icon>
-          New Project
-        </button>
+        @if (auth.canManageProjects()) {
+          <button mat-flat-button color="primary" (click)="openCreateProjectBucket()">
+            <mat-icon>create_new_folder</mat-icon>
+            New Project
+          </button>
+        }
       </div>
 
       <div class="table-scroll-container">
@@ -119,7 +123,9 @@
               <th class="num">On Hold</th>
               <th class="num">Pending SD</th>
               <th class="num">Pending UAT</th>
-              <th class="num">Man-Days</th>
+              @if (auth.canViewFinancials()) {
+                <th class="num">Man-Days</th>
+              }
               <th class="actions-col">Actions</th>
             </tr>
           </thead>
@@ -139,38 +145,45 @@
                 <td class="num">{{ row.onHold }}</td>
                 <td class="num">{{ row.pendingSdSignOff }}</td>
                 <td class="num">{{ row.pendingUat }}</td>
-                <td class="num"><strong>{{ row.totalManDays }}</strong></td>
+                @if (auth.canViewFinancials()) {
+                  <td class="num"><strong>{{ row.totalManDays }}</strong></td>
+                }
                 <td class="actions-col" (click)="$event.stopPropagation()">
                   <button
                     type="button"
                     class="action-icon-btn"
+                    aria-label="Open CRs"
                     matTooltip="Open CRs"
                     (click)="selectProjectTab(row.project.id)"
                   >
                     <mat-icon>open_in_new</mat-icon>
                   </button>
-                  <button
-                    type="button"
-                    class="action-icon-btn"
-                    matTooltip="Edit project"
-                    (click)="openEditProjectBucket(row.project)"
-                  >
-                    <mat-icon>edit</mat-icon>
-                  </button>
-                  <button
-                    type="button"
-                    class="action-icon-btn danger"
-                    matTooltip="Delete project"
-                    (click)="confirmDeleteProjectBucket(row.project)"
-                  >
-                    <mat-icon>delete_outline</mat-icon>
-                  </button>
+                  @if (auth.canManageProjects()) {
+                    <button
+                      type="button"
+                      class="action-icon-btn"
+                      aria-label="Edit project"
+                      matTooltip="Edit project"
+                      (click)="openEditProjectBucket(row.project)"
+                    >
+                      <mat-icon>edit</mat-icon>
+                    </button>
+                    <button
+                      type="button"
+                      class="action-icon-btn danger"
+                      aria-label="Delete project"
+                      matTooltip="Delete project"
+                      (click)="confirmDeleteProjectBucket(row.project)"
+                    >
+                      <mat-icon>delete_outline</mat-icon>
+                    </button>
+                  }
                 </td>
               </tr>
             } @empty {
               <tr>
-                <td colspan="10" class="po-empty">
-                  No projects yet. Click "New Project" to create the first one.
+                <td [attr.colspan]="auth.canViewFinancials() ? 10 : 9" class="po-empty">
+                  No projects available yet.
                 </td>
               </tr>
             }
@@ -179,629 +192,689 @@
       </div>
     </div>
   } @else {
-  <!-- Compact Live KPI Strip (Scoped to Active Project Tab) -->
-  <div class="kpi-strip">
-    @if (activeBucket(); as bucket) {
-      <span class="scope-tag" [title]="bucket.description">
-        {{ bucket.name }} CRs
-      </span>
-    } @else {
-      <span class="scope-tag all-scope">All CRs</span>
-    }
+    <!-- Compact Live KPI Strip (Scoped to Active Project Tab) -->
+    <div class="kpi-strip">
+      @if (activeBucket(); as bucket) {
+        <span class="scope-tag" [title]="bucket.description">
+          {{ bucket.name }} CRs
+        </span>
+      } @else {
+        <span class="scope-tag all-scope">All CRs</span>
+      }
 
-    <button
-      type="button"
-      class="kpi-pill"
-      [class.active]="!hasActiveFilters()"
-      (click)="clearFilters()"
-    >
-      <span class="kpi-label">Total CRs</span>
-      <span class="kpi-value">{{ tabStats().totalCrs }}</span>
-    </button>
+      <button
+        type="button"
+        class="kpi-pill"
+        [class.active]="!hasActiveFilters()"
+        (click)="clearFilters()"
+      >
+        <span class="kpi-label">Total CRs</span>
+        <span class="kpi-value">{{ tabStats().totalCrs }}</span>
+      </button>
 
-    <button
-      type="button"
-      class="kpi-pill pill-blue"
-      [class.active]="crStatusFilter() === 'In Progress'"
-      (click)="toggleQuickCrStatus('In Progress')"
-    >
-      <span class="kpi-label">In Progress</span>
-      <span class="kpi-value">{{ tabStats().inProgress }}</span>
-    </button>
+      <button
+        type="button"
+        class="kpi-pill pill-blue"
+        [class.active]="crStatusFilter() === 'In Progress'"
+        (click)="toggleQuickCrStatus('In Progress')"
+      >
+        <span class="kpi-label">In Progress</span>
+        <span class="kpi-value">{{ tabStats().inProgress }}</span>
+      </button>
 
-    <button
-      type="button"
-      class="kpi-pill pill-green"
-      [class.active]="crStatusFilter() === 'Completed'"
-      (click)="toggleQuickCrStatus('Completed')"
-    >
-      <span class="kpi-label">Completed</span>
-      <span class="kpi-value">{{ tabStats().completed }}</span>
-    </button>
+      <button
+        type="button"
+        class="kpi-pill pill-green"
+        [class.active]="crStatusFilter() === 'Completed'"
+        (click)="toggleQuickCrStatus('Completed')"
+      >
+        <span class="kpi-label">Completed</span>
+        <span class="kpi-value">{{ tabStats().completed }}</span>
+      </button>
 
-    <button
-      type="button"
-      class="kpi-pill pill-orange"
-      [class.active]="crStatusFilter() === 'On Hold'"
-      (click)="toggleQuickCrStatus('On Hold')"
-    >
-      <span class="kpi-label">On Hold</span>
-      <span class="kpi-value">{{ tabStats().onHold }}</span>
-    </button>
+      <button
+        type="button"
+        class="kpi-pill pill-orange"
+        [class.active]="crStatusFilter() === 'On Hold'"
+        (click)="toggleQuickCrStatus('On Hold')"
+      >
+        <span class="kpi-label">On Hold</span>
+        <span class="kpi-value">{{ tabStats().onHold }}</span>
+      </button>
 
-    <button
-      type="button"
-      class="kpi-pill pill-amber"
-      [class.active]="sdStatusFilter() === 'PENDING_SIGNOFF'"
-      (click)="toggleQuickPendingSd()"
-    >
-      <span class="kpi-label">Pending SD Sign-Off</span>
-      <span class="kpi-value">{{ tabStats().pendingSdSignOff }}</span>
-    </button>
+      <button
+        type="button"
+        class="kpi-pill pill-amber"
+        [class.active]="sdStatusFilter() === 'PENDING_SIGNOFF'"
+        (click)="toggleQuickPendingSd()"
+      >
+        <span class="kpi-label">Pending SD Sign-Off</span>
+        <span class="kpi-value">{{ tabStats().pendingSdSignOff }}</span>
+      </button>
 
-    <button
-      type="button"
-      class="kpi-pill pill-purple"
-      [class.active]="uatStatusFilter() === 'PENDING_UAT'"
-      (click)="toggleQuickPendingUat()"
-    >
-      <span class="kpi-label">Pending UAT</span>
-      <span class="kpi-value">{{ tabStats().pendingUat }}</span>
-    </button>
+      <button
+        type="button"
+        class="kpi-pill pill-purple"
+        [class.active]="uatStatusFilter() === 'PENDING_UAT'"
+        (click)="toggleQuickPendingUat()"
+      >
+        <span class="kpi-label">Pending UAT</span>
+        <span class="kpi-value">{{ tabStats().pendingUat }}</span>
+      </button>
 
-    <div class="kpi-spacer"></div>
+      <div class="kpi-spacer"></div>
 
-    <div class="effort-meta" matTooltip="Sum of man-days across currently visible CRs">
-      <mat-icon>schedule</mat-icon>
-      <span>{{ visibleManDays() }} MD visible</span>
+      @if (auth.canViewFinancials()) {
+        <div class="effort-meta" matTooltip="Sum of man-days across currently visible CRs">
+          <mat-icon>schedule</mat-icon>
+          <span>{{ visibleManDays() }} MD visible</span>
+        </div>
+      }
     </div>
-  </div>
 
-  <!-- Compact Filter & Action Toolbar -->
-  <div class="tracker-toolbar">
-    <div class="filters-group">
-      <div class="search-box">
-        <mat-icon class="search-icon">search</mat-icon>
-        <input
-          type="text"
-          placeholder="Search CR name, code, files, remarks..."
-          [ngModel]="searchQuery()"
-          (ngModelChange)="searchQuery.set($event)"
-        />
-        @if (searchQuery()) {
-          <button
-            type="button"
-            class="clear-search"
-            aria-label="Clear search"
-            (click)="searchQuery.set('')"
+    <!-- Compact Filter & Action Toolbar -->
+    <div class="tracker-toolbar">
+      <div class="filters-group">
+        <div class="search-box">
+          <mat-icon class="search-icon">search</mat-icon>
+          <input
+            type="text"
+            placeholder="Search CR name, code, files, remarks..."
+            [ngModel]="searchQuery()"
+            (ngModelChange)="searchQuery.set($event)"
+          />
+          @if (searchQuery()) {
+            <button
+              type="button"
+              class="clear-search"
+              aria-label="Clear search"
+              (click)="searchQuery.set('')"
+            >
+              <mat-icon>close</mat-icon>
+            </button>
+          }
+        </div>
+
+        <mat-form-field appearance="outline" class="compact-field filter-select">
+          <mat-label>CR Status</mat-label>
+          <mat-select
+            [value]="crStatusFilter()"
+            (selectionChange)="crStatusFilter.set($event.value)"
           >
-            <mat-icon>close</mat-icon>
+            <mat-option value="ALL">All</mat-option>
+            @for (opt of crStatusOptions; track opt) {
+              <mat-option [value]="opt">{{ opt }}</mat-option>
+            }
+          </mat-select>
+        </mat-form-field>
+
+        <mat-form-field appearance="outline" class="compact-field filter-select">
+          <mat-label>SD Status</mat-label>
+          <mat-select
+            [value]="sdStatusFilter()"
+            (selectionChange)="sdStatusFilter.set($event.value)"
+          >
+            <mat-option value="ALL">All</mat-option>
+            <mat-option value="PENDING_SIGNOFF">Pending Sign-Off</mat-option>
+            @for (opt of sdStatusOptions; track opt) {
+              <mat-option [value]="opt">{{ opt }}</mat-option>
+            }
+          </mat-select>
+        </mat-form-field>
+
+        <mat-form-field appearance="outline" class="compact-field filter-select">
+          <mat-label>UAT Status</mat-label>
+          <mat-select
+            [value]="uatStatusFilter()"
+            (selectionChange)="uatStatusFilter.set($event.value)"
+          >
+            <mat-option value="ALL">All</mat-option>
+            <mat-option value="PENDING_UAT">Pending / Active</mat-option>
+            @for (opt of uatStatusOptions; track opt) {
+              <mat-option [value]="opt">{{ opt }}</mat-option>
+            }
+          </mat-select>
+        </mat-form-field>
+
+        <mat-form-field appearance="outline" class="compact-field filter-select">
+          <mat-label>Dev Status</mat-label>
+          <mat-select
+            [value]="devStatusFilter()"
+            (selectionChange)="devStatusFilter.set($event.value)"
+          >
+            <mat-option value="ALL">All</mat-option>
+            @for (opt of devStatusOptions; track opt) {
+              <mat-option [value]="opt">{{ opt }}</mat-option>
+            }
+          </mat-select>
+        </mat-form-field>
+
+        @if (hasActiveFilters()) {
+          <button mat-stroked-button class="clear-filters-btn" (click)="clearFilters()">
+            <mat-icon>filter_alt_off</mat-icon>
+            Clear
           </button>
         }
       </div>
 
-      <mat-form-field appearance="outline" class="compact-field filter-select">
-        <mat-label>CR Status</mat-label>
-        <mat-select
-          [value]="crStatusFilter()"
-          (selectionChange)="crStatusFilter.set($event.value)"
+      <div class="actions-group">
+        @if (auth.canCreateCr()) {
+          <button mat-flat-button color="primary" class="new-project-btn" (click)="openCreateCr()">
+            <mat-icon>add</mat-icon>
+            {{ activeBucket() ? 'New ' + activeBucket()!.name + ' CR' : 'New CR' }}
+          </button>
+        }
+
+        <button
+          mat-icon-button
+          class="more-btn"
+          aria-label="More workspace tools"
+          [matMenuTriggerFor]="workspaceMenu"
         >
-          <mat-option value="ALL">All</mat-option>
-          @for (opt of crStatusOptions; track opt) {
-            <mat-option [value]="opt">{{ opt }}</mat-option>
-          }
-        </mat-select>
-      </mat-form-field>
-
-      <mat-form-field appearance="outline" class="compact-field filter-select">
-        <mat-label>SD Status</mat-label>
-        <mat-select [value]="sdStatusFilter()" (selectionChange)="sdStatusFilter.set($event.value)">
-          <mat-option value="ALL">All</mat-option>
-          <mat-option value="PENDING_SIGNOFF">Pending Sign-Off</mat-option>
-          @for (opt of sdStatusOptions; track opt) {
-            <mat-option [value]="opt">{{ opt }}</mat-option>
-          }
-        </mat-select>
-      </mat-form-field>
-
-      <mat-form-field appearance="outline" class="compact-field filter-select">
-        <mat-label>UAT Status</mat-label>
-        <mat-select
-          [value]="uatStatusFilter()"
-          (selectionChange)="uatStatusFilter.set($event.value)"
-        >
-          <mat-option value="ALL">All</mat-option>
-          <mat-option value="PENDING_UAT">Pending / Active</mat-option>
-          @for (opt of uatStatusOptions; track opt) {
-            <mat-option [value]="opt">{{ opt }}</mat-option>
-          }
-        </mat-select>
-      </mat-form-field>
-
-      <mat-form-field appearance="outline" class="compact-field filter-select">
-        <mat-label>Dev Status</mat-label>
-        <mat-select
-          [value]="devStatusFilter()"
-          (selectionChange)="devStatusFilter.set($event.value)"
-        >
-          <mat-option value="ALL">All</mat-option>
-          @for (opt of devStatusOptions; track opt) {
-            <mat-option [value]="opt">{{ opt }}</mat-option>
-          }
-        </mat-select>
-      </mat-form-field>
-
-      @if (hasActiveFilters()) {
-        <button mat-stroked-button class="clear-filters-btn" (click)="clearFilters()">
-          <mat-icon>filter_alt_off</mat-icon>
-          Clear
+          <mat-icon>more_vert</mat-icon>
         </button>
-      }
+
+        <mat-menu #workspaceMenu="matMenu">
+          @if (auth.canManageProjects()) {
+            <button mat-menu-item (click)="openCreateProjectBucket()">
+              <mat-icon>create_new_folder</mat-icon>
+              <span>Create New Project Tab</span>
+            </button>
+          }
+          <button mat-menu-item (click)="exportCsv()">
+            <mat-icon>download</mat-icon>
+            <span>Export Visible CRs to CSV</span>
+          </button>
+          <button mat-menu-item (click)="refreshData()">
+            <mat-icon>refresh</mat-icon>
+            <span>Refresh from Server</span>
+          </button>
+        </mat-menu>
+      </div>
     </div>
 
-    <div class="actions-group">
-      <button mat-flat-button color="primary" class="new-project-btn" (click)="openCreateCr()">
-        <mat-icon>add</mat-icon>
-        {{ activeBucket() ? 'New ' + activeBucket()!.name + ' CR' : 'New CR' }}
-      </button>
+    @if (store.loading()) {
+      <mat-progress-bar mode="indeterminate"></mat-progress-bar>
+    }
 
-      <button
-        mat-icon-button
-        class="more-btn"
-        aria-label="More workspace tools"
-        [matMenuTriggerFor]="workspaceMenu"
-      >
-        <mat-icon>more_vert</mat-icon>
-      </button>
+    <!-- Main Spreadsheet Table Container -->
+    <div class="table-card">
+      <div class="table-scroll-container">
+        <table
+          mat-table
+          [dataSource]="filteredCrs()"
+          matSort
+          (matSortChange)="onSortChange($event)"
+          class="tracker-table"
+        >
+          <!-- 1. CR Name (Sticky Left) -->
+          <ng-container matColumnDef="name" sticky>
+            <th mat-header-cell *matHeaderCellDef mat-sort-header class="col-name">CR Name</th>
+            <td mat-cell *matCellDef="let row" class="col-name">
+              @if (isEditing(row.id, 'name')) {
+                <div class="inline-edit-wrap">
+                  <input
+                    type="text"
+                    class="inline-input"
+                    [(ngModel)]="editingValue"
+                    (keydown.enter)="saveInlineEdit(row, 'name')"
+                    (keydown.escape)="cancelEdit()"
+                    (blur)="saveInlineEdit(row, 'name')"
+                    autofocus
+                  />
+                </div>
+              } @else {
+                <div class="project-name-cell">
+                  @if (store.activeProjectTabId() === 'ALL') {
+                    <button
+                      type="button"
+                      class="bucket-chip"
+                      matTooltip="Switch to {{ store.getProjectName(row.projectId) }} tab"
+                      (click)="selectProjectTab(row.projectId)"
+                    >
+                      {{ store.getProjectName(row.projectId) }}
+                    </button>
+                  }
+                  <a class="code-link" [routerLink]="['/crs', row.id]" matTooltip="View CR details">
+                    {{ row.code }}
+                  </a>
+                  <div
+                    class="name-text"
+                    [title]="
+                      auth.canEditCrAllFields() ? row.name + ' (Double-click to edit)' : row.name
+                    "
+                    (dblclick)="startEdit(row, 'name')"
+                  >
+                    {{ row.name }}
+                  </div>
+                  @if (auth.canEditCrAllFields()) {
+                    <button
+                      type="button"
+                      class="cell-edit-icon"
+                      matTooltip="Edit CR name inline"
+                      (click)="startEdit(row, 'name')"
+                    >
+                      <mat-icon>edit</mat-icon>
+                    </button>
+                  }
+                </div>
+              }
+            </td>
+          </ng-container>
 
-      <mat-menu #workspaceMenu="matMenu">
-        <button mat-menu-item (click)="openCreateProjectBucket()">
-          <mat-icon>create_new_folder</mat-icon>
-          <span>Create New Project Tab</span>
-        </button>
-        <button mat-menu-item (click)="exportCsv()">
-          <mat-icon>download</mat-icon>
-          <span>Export Visible CRs to CSV</span>
-        </button>
-        <button mat-menu-item (click)="confirmResetSampleData()">
-          <mat-icon>restart_alt</mat-icon>
-          <span>Reset Sample Data</span>
-        </button>
-      </mat-menu>
-    </div>
-  </div>
+          <!-- 2. CR Status -->
+          <ng-container matColumnDef="crStatus">
+            <th mat-header-cell *matHeaderCellDef mat-sort-header class="col-status">CR Status</th>
+            <td mat-cell *matCellDef="let row" class="col-status">
+              @if (auth.canEditCrAllFields()) {
+                <button
+                  type="button"
+                  class="badge-trigger"
+                  [matMenuTriggerFor]="crStatusMenu"
+                  aria-label="Change CR status"
+                >
+                  <app-status-badge [status]="row.crStatus" [interactive]="true" />
+                </button>
+                <mat-menu #crStatusMenu="matMenu">
+                  @for (opt of crStatusOptions; track opt) {
+                    <button
+                      mat-menu-item
+                      [class.selected-option]="row.crStatus === opt"
+                      (click)="updateCrStatus(row, opt)"
+                    >
+                      <app-status-badge [status]="opt" />
+                    </button>
+                  }
+                </mat-menu>
+              } @else {
+                <app-status-badge [status]="row.crStatus" />
+              }
+            </td>
+          </ng-container>
 
-  @if (store.loading()) {
-    <mat-progress-bar mode="indeterminate"></mat-progress-bar>
-  }
+          <!-- 3. BRD Document -->
+          <ng-container matColumnDef="brdDocument">
+            <th mat-header-cell *matHeaderCellDef class="col-doc">BRD Document</th>
+            <td mat-cell *matCellDef="let row" class="col-doc">
+              <app-document-cell
+                [documents]="row.brdDocument"
+                placeholderLabel="BRD Document"
+                [canUpload]="auth.canUploadCategory('brdDocument')"
+                [canDelete]="auth.canDelete()"
+                (upload)="onDocumentUpload(row, 'brdDocument', $event)"
+                (preview)="onDocumentPreview(row, 'brdDocument', $event)"
+                (download)="onDocumentDownload($event)"
+                (remove)="onDocumentRemove(row, 'brdDocument', $event)"
+              />
+            </td>
+          </ng-container>
 
-  <!-- Main Spreadsheet Table Container -->
-  <div class="table-card">
-    <div class="table-scroll-container">
-      <table
-        mat-table
-        [dataSource]="filteredCrs()"
-        matSort
-        (matSortChange)="onSortChange($event)"
-        class="tracker-table"
-      >
-        <!-- 1. CR Name (Sticky Left) -->
-        <ng-container matColumnDef="name" sticky>
-          <th mat-header-cell *matHeaderCellDef mat-sort-header class="col-name">CR Name</th>
-          <td mat-cell *matCellDef="let row" class="col-name">
-            @if (isEditing(row.id, 'name')) {
-              <div class="inline-edit-wrap">
-                <input
-                  type="text"
-                  class="inline-input"
-                  [(ngModel)]="editingValue"
-                  (keydown.enter)="saveInlineEdit(row, 'name')"
-                  (keydown.escape)="cancelEdit()"
-                  (blur)="saveInlineEdit(row, 'name')"
-                  autofocus
-                />
-              </div>
-            } @else {
-              <div class="project-name-cell">
-                @if (store.activeProjectTabId() === 'ALL') {
+          <!-- 4. Man-Days (SuperAdmin & Admin only) -->
+          <ng-container matColumnDef="manDays">
+            <th mat-header-cell *matHeaderCellDef mat-sort-header class="col-md">Man-Days</th>
+            <td mat-cell *matCellDef="let row" class="col-md">
+              <div class="md-cell-wrap">
+                @if (isEditing(row.id, 'manDays')) {
+                  <input
+                    type="number"
+                    min="0"
+                    step="0.5"
+                    class="inline-input md-input"
+                    [(ngModel)]="editingValue"
+                    (keydown.enter)="saveInlineEdit(row, 'manDays')"
+                    (keydown.escape)="cancelEdit()"
+                    (blur)="saveInlineEdit(row, 'manDays')"
+                    autofocus
+                  />
+                } @else {
                   <button
                     type="button"
-                    class="bucket-chip"
-                    matTooltip="Switch to {{ store.getProjectName(row.projectId) }} tab"
-                    (click)="selectProjectTab(row.projectId)"
+                    class="editable-value md-value"
+                    matTooltip="Click to edit man-days"
+                    (click)="startEdit(row, 'manDays')"
                   >
-                    {{ store.getProjectName(row.projectId) }}
+                    @if (row.manDays !== null) {
+                      <strong>{{ row.manDays }}</strong>
+                      <span class="unit">MD</span>
+                    } @else {
+                      <span class="placeholder-dash">—</span>
+                    }
                   </button>
                 }
-                <a class="code-link" [routerLink]="['/crs', row.id]" matTooltip="View CR details">
-                  {{ row.code }}
-                </a>
-                <div
-                  class="name-text"
-                  [title]="row.name + ' (Double-click to edit)'"
-                  (dblclick)="startEdit(row, 'name')"
-                >
-                  {{ row.name }}
-                </div>
+
+                <app-document-cell
+                  [documents]="row.manDaysBreakdown"
+                  placeholderLabel="Effort Breakdown"
+                  [compactMode]="true"
+                  [canUpload]="auth.canUploadCategory('manDaysBreakdown')"
+                  [canDelete]="auth.canDelete()"
+                  (upload)="onDocumentUpload(row, 'manDaysBreakdown', $event)"
+                  (preview)="onDocumentPreview(row, 'manDaysBreakdown', $event)"
+                  (download)="onDocumentDownload($event)"
+                  (remove)="onDocumentRemove(row, 'manDaysBreakdown', $event)"
+                />
+              </div>
+            </td>
+          </ng-container>
+
+          <!-- 5. Purchase Order (SuperAdmin & Admin only) -->
+          <ng-container matColumnDef="purchaseOrder">
+            <th mat-header-cell *matHeaderCellDef class="col-doc">Purchase Order</th>
+            <td mat-cell *matCellDef="let row" class="col-doc">
+              <app-document-cell
+                [documents]="row.purchaseOrder"
+                placeholderLabel="Purchase Order"
+                [canUpload]="auth.canUploadCategory('purchaseOrder')"
+                [canDelete]="auth.canDelete()"
+                (upload)="onDocumentUpload(row, 'purchaseOrder', $event)"
+                (preview)="onDocumentPreview(row, 'purchaseOrder', $event)"
+                (download)="onDocumentDownload($event)"
+                (remove)="onDocumentRemove(row, 'purchaseOrder', $event)"
+              />
+            </td>
+          </ng-container>
+
+          <!-- 6. SD Document -->
+          <ng-container matColumnDef="sdDocument">
+            <th mat-header-cell *matHeaderCellDef class="col-doc">SD Document</th>
+            <td mat-cell *matCellDef="let row" class="col-doc">
+              <app-document-cell
+                [documents]="row.sdDocument"
+                placeholderLabel="SD Document"
+                [canUpload]="auth.canUploadCategory('sdDocument')"
+                [canDelete]="auth.canDelete()"
+                (upload)="onDocumentUpload(row, 'sdDocument', $event)"
+                (preview)="onDocumentPreview(row, 'sdDocument', $event)"
+                (download)="onDocumentDownload($event)"
+                (remove)="onDocumentRemove(row, 'sdDocument', $event)"
+              />
+            </td>
+          </ng-container>
+
+          <!-- 7. SD Status -->
+          <ng-container matColumnDef="sdStatus">
+            <th mat-header-cell *matHeaderCellDef mat-sort-header class="col-status">SD Status</th>
+            <td mat-cell *matCellDef="let row" class="col-status">
+              @if (auth.canEditCrAllFields()) {
                 <button
                   type="button"
-                  class="cell-edit-icon"
-                  matTooltip="Edit CR name inline"
-                  (click)="startEdit(row, 'name')"
+                  class="badge-trigger"
+                  [matMenuTriggerFor]="sdStatusMenu"
+                  aria-label="Change SD status"
                 >
-                  <mat-icon>edit</mat-icon>
+                  <app-status-badge [status]="row.sdStatus" [interactive]="true" />
                 </button>
-              </div>
-            }
-          </td>
-        </ng-container>
-
-        <!-- 2. CR Status -->
-        <ng-container matColumnDef="crStatus">
-          <th mat-header-cell *matHeaderCellDef mat-sort-header class="col-status">CR Status</th>
-          <td mat-cell *matCellDef="let row" class="col-status">
-            <button
-              type="button"
-              class="badge-trigger"
-              [matMenuTriggerFor]="crStatusMenu"
-              aria-label="Change CR status"
-            >
-              <app-status-badge [status]="row.crStatus" [interactive]="true" />
-            </button>
-            <mat-menu #crStatusMenu="matMenu">
-              @for (opt of crStatusOptions; track opt) {
-                <button
-                  mat-menu-item
-                  [class.selected-option]="row.crStatus === opt"
-                  (click)="updateCrStatus(row, opt)"
-                >
-                  <app-status-badge [status]="opt" />
-                </button>
+                <mat-menu #sdStatusMenu="matMenu">
+                  @for (opt of sdStatusOptions; track opt) {
+                    <button
+                      mat-menu-item
+                      [class.selected-option]="row.sdStatus === opt"
+                      (click)="updateSdStatus(row, opt)"
+                    >
+                      <app-status-badge [status]="opt" />
+                    </button>
+                  }
+                </mat-menu>
+              } @else {
+                <app-status-badge [status]="row.sdStatus" />
               }
-            </mat-menu>
-          </td>
-        </ng-container>
+            </td>
+          </ng-container>
 
-        <!-- 3. BRD Document -->
-        <ng-container matColumnDef="brdDocument">
-          <th mat-header-cell *matHeaderCellDef class="col-doc">BRD Document</th>
-          <td mat-cell *matCellDef="let row" class="col-doc">
-            <app-document-cell
-              [documents]="row.brdDocument"
-              placeholderLabel="BRD Document"
-              (upload)="onDocumentUpload(row, 'brdDocument', $event)"
-              (preview)="onDocumentPreview(row, 'brdDocument', $event)"
-              (download)="onDocumentDownload($event)"
-              (remove)="onDocumentRemove(row, 'brdDocument', $event)"
-            />
-          </td>
-        </ng-container>
+          <!-- 8. Dev Kick-Off Date -->
+          <ng-container matColumnDef="devKickOffDate">
+            <th mat-header-cell *matHeaderCellDef mat-sort-header class="col-date">
+              Dev Kick-Off Date
+            </th>
+            <td mat-cell *matCellDef="let row" class="col-date">
+              @if (auth.canEditCrAllFields()) {
+                <div class="date-cell-wrap">
+                  <input
+                    class="hidden-date-input"
+                    [matDatepicker]="kickOffPicker"
+                    [value]="parseIsoDate(row.devKickOffDate)"
+                    (dateChange)="onKickOffDatePicked(row, $event.value)"
+                  />
+                  <button
+                    type="button"
+                    class="date-chip"
+                    [class.is-empty]="!row.devKickOffDate"
+                    matTooltip="Click to set or change dev kick-off date"
+                    (click)="kickOffPicker.open()"
+                  >
+                    <mat-icon>calendar_today</mat-icon>
+                    <span>
+                      {{
+                        row.devKickOffDate ? (row.devKickOffDate | date: 'dd MMM yyyy') : 'Set date'
+                      }}
+                    </span>
+                  </button>
+                  @if (row.devKickOffDate) {
+                    <button
+                      type="button"
+                      class="clear-date-btn"
+                      matTooltip="Clear date"
+                      (click)="onKickOffDatePicked(row, null)"
+                    >
+                      <mat-icon>close</mat-icon>
+                    </button>
+                  }
+                  <mat-datepicker #kickOffPicker></mat-datepicker>
+                </div>
+              } @else {
+                <span class="readonly-text">
+                  {{ row.devKickOffDate ? (row.devKickOffDate | date: 'dd MMM yyyy') : '—' }}
+                </span>
+              }
+            </td>
+          </ng-container>
 
-        <!-- 4. Man-Days (+ Effort Breakdown attachment) -->
-        <ng-container matColumnDef="manDays">
-          <th mat-header-cell *matHeaderCellDef mat-sort-header class="col-md">Man-Days</th>
-          <td mat-cell *matCellDef="let row" class="col-md">
-            <div class="md-cell-wrap">
-              @if (isEditing(row.id, 'manDays')) {
+          <!-- 9. Development Status -->
+          <ng-container matColumnDef="developmentStatus">
+            <th mat-header-cell *matHeaderCellDef mat-sort-header class="col-status">
+              Development Status
+            </th>
+            <td mat-cell *matCellDef="let row" class="col-status">
+              @if (auth.canEditCrAllFields()) {
+                <button
+                  type="button"
+                  class="badge-trigger"
+                  [matMenuTriggerFor]="devStatusMenu"
+                  aria-label="Change development status"
+                >
+                  <app-status-badge [status]="row.developmentStatus" [interactive]="true" />
+                </button>
+                <mat-menu #devStatusMenu="matMenu">
+                  @for (opt of devStatusOptions; track opt) {
+                    <button
+                      mat-menu-item
+                      [class.selected-option]="row.developmentStatus === opt"
+                      (click)="updateDevStatus(row, opt)"
+                    >
+                      <app-status-badge [status]="opt" />
+                    </button>
+                  }
+                </mat-menu>
+              } @else {
+                <app-status-badge [status]="row.developmentStatus" />
+              }
+            </td>
+          </ng-container>
+
+          <!-- 10. Test Cases (SuperAdmin, Admin & QA can upload) -->
+          <ng-container matColumnDef="testCases">
+            <th mat-header-cell *matHeaderCellDef class="col-doc">Test Cases</th>
+            <td mat-cell *matCellDef="let row" class="col-doc">
+              <app-document-cell
+                [documents]="row.testCases"
+                placeholderLabel="Test Cases"
+                [canUpload]="auth.canUploadCategory('testCases')"
+                [canDelete]="auth.canDelete()"
+                (upload)="onDocumentUpload(row, 'testCases', $event)"
+                (preview)="onDocumentPreview(row, 'testCases', $event)"
+                (download)="onDocumentDownload($event)"
+                (remove)="onDocumentRemove(row, 'testCases', $event)"
+              />
+            </td>
+          </ng-container>
+
+          <!-- 11. UAT Status (SuperAdmin, Admin & QA can edit) -->
+          <ng-container matColumnDef="uatStatus">
+            <th mat-header-cell *matHeaderCellDef mat-sort-header class="col-status">UAT Status</th>
+            <td mat-cell *matCellDef="let row" class="col-status">
+              @if (auth.canEditUatAndRemarks()) {
+                <button
+                  type="button"
+                  class="badge-trigger"
+                  [matMenuTriggerFor]="uatStatusMenu"
+                  aria-label="Change UAT status"
+                >
+                  <app-status-badge [status]="row.uatStatus" [interactive]="true" />
+                </button>
+                <mat-menu #uatStatusMenu="matMenu">
+                  @for (opt of uatStatusOptions; track opt) {
+                    <button
+                      mat-menu-item
+                      [class.selected-option]="row.uatStatus === opt"
+                      (click)="updateUatStatus(row, opt)"
+                    >
+                      <app-status-badge [status]="opt" />
+                    </button>
+                  }
+                </mat-menu>
+              } @else {
+                <app-status-badge [status]="row.uatStatus" />
+              }
+            </td>
+          </ng-container>
+
+          <!-- 12. Remarks (SuperAdmin, Admin & QA can edit) -->
+          <ng-container matColumnDef="remarks">
+            <th mat-header-cell *matHeaderCellDef class="col-remarks">Remarks</th>
+            <td mat-cell *matCellDef="let row" class="col-remarks">
+              @if (isEditing(row.id, 'remarks')) {
                 <input
-                  type="number"
-                  min="0"
-                  step="0.5"
-                  class="inline-input md-input"
+                  type="text"
+                  class="inline-input remarks-input"
+                  placeholder="Add remarks..."
                   [(ngModel)]="editingValue"
-                  (keydown.enter)="saveInlineEdit(row, 'manDays')"
+                  (keydown.enter)="saveInlineEdit(row, 'remarks')"
                   (keydown.escape)="cancelEdit()"
-                  (blur)="saveInlineEdit(row, 'manDays')"
+                  (blur)="saveInlineEdit(row, 'remarks')"
                   autofocus
                 />
-              } @else {
+              } @else if (auth.canEditUatAndRemarks()) {
                 <button
                   type="button"
-                  class="editable-value md-value"
-                  matTooltip="Click to edit man-days"
-                  (click)="startEdit(row, 'manDays')"
+                  class="remarks-trigger"
+                  [matTooltip]="
+                    row.remarks ? row.remarks + ' (Click to edit)' : 'Click to add remarks'
+                  "
+                  (click)="startEdit(row, 'remarks')"
                 >
-                  @if (row.manDays !== null) {
-                    <strong>{{ row.manDays }}</strong>
-                    <span class="unit">MD</span>
+                  @if (row.remarks) {
+                    <span class="remarks-text">{{ row.remarks }}</span>
                   } @else {
-                    <span class="placeholder-dash">—</span>
+                    <span class="remarks-placeholder">+ Add remarks</span>
                   }
                 </button>
-              }
-
-              <app-document-cell
-                [documents]="row.manDaysBreakdown"
-                placeholderLabel="Effort Breakdown"
-                [compactMode]="true"
-                (upload)="onDocumentUpload(row, 'manDaysBreakdown', $event)"
-                (preview)="onDocumentPreview(row, 'manDaysBreakdown', $event)"
-                (download)="onDocumentDownload($event)"
-                (remove)="onDocumentRemove(row, 'manDaysBreakdown', $event)"
-              />
-            </div>
-          </td>
-        </ng-container>
-
-        <!-- 5. Purchase Order -->
-        <ng-container matColumnDef="purchaseOrder">
-          <th mat-header-cell *matHeaderCellDef class="col-doc">Purchase Order</th>
-          <td mat-cell *matCellDef="let row" class="col-doc">
-            <app-document-cell
-              [documents]="row.purchaseOrder"
-              placeholderLabel="Purchase Order"
-              (upload)="onDocumentUpload(row, 'purchaseOrder', $event)"
-              (preview)="onDocumentPreview(row, 'purchaseOrder', $event)"
-              (download)="onDocumentDownload($event)"
-              (remove)="onDocumentRemove(row, 'purchaseOrder', $event)"
-            />
-          </td>
-        </ng-container>
-
-        <!-- 6. SD Document -->
-        <ng-container matColumnDef="sdDocument">
-          <th mat-header-cell *matHeaderCellDef class="col-doc">SD Document</th>
-          <td mat-cell *matCellDef="let row" class="col-doc">
-            <app-document-cell
-              [documents]="row.sdDocument"
-              placeholderLabel="SD Document"
-              (upload)="onDocumentUpload(row, 'sdDocument', $event)"
-              (preview)="onDocumentPreview(row, 'sdDocument', $event)"
-              (download)="onDocumentDownload($event)"
-              (remove)="onDocumentRemove(row, 'sdDocument', $event)"
-            />
-          </td>
-        </ng-container>
-
-        <!-- 7. SD Status -->
-        <ng-container matColumnDef="sdStatus">
-          <th mat-header-cell *matHeaderCellDef mat-sort-header class="col-status">SD Status</th>
-          <td mat-cell *matCellDef="let row" class="col-status">
-            <button
-              type="button"
-              class="badge-trigger"
-              [matMenuTriggerFor]="sdStatusMenu"
-              aria-label="Change SD status"
-            >
-              <app-status-badge [status]="row.sdStatus" [interactive]="true" />
-            </button>
-            <mat-menu #sdStatusMenu="matMenu">
-              @for (opt of sdStatusOptions; track opt) {
-                <button
-                  mat-menu-item
-                  [class.selected-option]="row.sdStatus === opt"
-                  (click)="updateSdStatus(row, opt)"
-                >
-                  <app-status-badge [status]="opt" />
-                </button>
-              }
-            </mat-menu>
-          </td>
-        </ng-container>
-
-        <!-- 8. Dev Kick-Off Date -->
-        <ng-container matColumnDef="devKickOffDate">
-          <th mat-header-cell *matHeaderCellDef mat-sort-header class="col-date">
-            Dev Kick-Off Date
-          </th>
-          <td mat-cell *matCellDef="let row" class="col-date">
-            <div class="date-cell-wrap">
-              <input
-                class="hidden-date-input"
-                [matDatepicker]="kickOffPicker"
-                [value]="parseIsoDate(row.devKickOffDate)"
-                (dateChange)="onKickOffDatePicked(row, $event.value)"
-              />
-              <button
-                type="button"
-                class="date-chip"
-                [class.is-empty]="!row.devKickOffDate"
-                matTooltip="Click to set or change dev kick-off date"
-                (click)="kickOffPicker.open()"
-              >
-                <mat-icon>calendar_today</mat-icon>
-                <span>
-                  {{ row.devKickOffDate ? (row.devKickOffDate | date: 'dd MMM yyyy') : 'Set date' }}
+              } @else {
+                <span class="readonly-remarks" [matTooltip]="row.remarks">
+                  {{ row.remarks || '—' }}
                 </span>
-              </button>
-              @if (row.devKickOffDate) {
+              }
+            </td>
+          </ng-container>
+
+          <!-- 13. Actions (Sticky Right) -->
+          <ng-container matColumnDef="actions" stickyEnd>
+            <th mat-header-cell *matHeaderCellDef class="col-actions">Actions</th>
+            <td mat-cell *matCellDef="let row" class="col-actions">
+              <div class="row-actions">
                 <button
                   type="button"
-                  class="clear-date-btn"
-                  matTooltip="Clear date"
-                  (click)="onKickOffDatePicked(row, null)"
+                  class="action-icon-btn"
+                  aria-label="View CR Details"
+                  matTooltip="View CR Details"
+                  (click)="openDetails(row)"
                 >
-                  <mat-icon>close</mat-icon>
+                  <mat-icon>visibility</mat-icon>
                 </button>
-              }
-              <mat-datepicker #kickOffPicker></mat-datepicker>
-            </div>
-          </td>
-        </ng-container>
-
-        <!-- 9. Development Status -->
-        <ng-container matColumnDef="developmentStatus">
-          <th mat-header-cell *matHeaderCellDef mat-sort-header class="col-status">
-            Development Status
-          </th>
-          <td mat-cell *matCellDef="let row" class="col-status">
-            <button
-              type="button"
-              class="badge-trigger"
-              [matMenuTriggerFor]="devStatusMenu"
-              aria-label="Change development status"
-            >
-              <app-status-badge [status]="row.developmentStatus" [interactive]="true" />
-            </button>
-            <mat-menu #devStatusMenu="matMenu">
-              @for (opt of devStatusOptions; track opt) {
-                <button
-                  mat-menu-item
-                  [class.selected-option]="row.developmentStatus === opt"
-                  (click)="updateDevStatus(row, opt)"
-                >
-                  <app-status-badge [status]="opt" />
-                </button>
-              }
-            </mat-menu>
-          </td>
-        </ng-container>
-
-        <!-- 10. Test Cases -->
-        <ng-container matColumnDef="testCases">
-          <th mat-header-cell *matHeaderCellDef class="col-doc">Test Cases</th>
-          <td mat-cell *matCellDef="let row" class="col-doc">
-            <app-document-cell
-              [documents]="row.testCases"
-              placeholderLabel="Test Cases"
-              (upload)="onDocumentUpload(row, 'testCases', $event)"
-              (preview)="onDocumentPreview(row, 'testCases', $event)"
-              (download)="onDocumentDownload($event)"
-              (remove)="onDocumentRemove(row, 'testCases', $event)"
-            />
-          </td>
-        </ng-container>
-
-        <!-- 11. UAT Status -->
-        <ng-container matColumnDef="uatStatus">
-          <th mat-header-cell *matHeaderCellDef mat-sort-header class="col-status">UAT Status</th>
-          <td mat-cell *matCellDef="let row" class="col-status">
-            <button
-              type="button"
-              class="badge-trigger"
-              [matMenuTriggerFor]="uatStatusMenu"
-              aria-label="Change UAT status"
-            >
-              <app-status-badge [status]="row.uatStatus" [interactive]="true" />
-            </button>
-            <mat-menu #uatStatusMenu="matMenu">
-              @for (opt of uatStatusOptions; track opt) {
-                <button
-                  mat-menu-item
-                  [class.selected-option]="row.uatStatus === opt"
-                  (click)="updateUatStatus(row, opt)"
-                >
-                  <app-status-badge [status]="opt" />
-                </button>
-              }
-            </mat-menu>
-          </td>
-        </ng-container>
-
-        <!-- 12. Remarks -->
-        <ng-container matColumnDef="remarks">
-          <th mat-header-cell *matHeaderCellDef class="col-remarks">Remarks</th>
-          <td mat-cell *matCellDef="let row" class="col-remarks">
-            @if (isEditing(row.id, 'remarks')) {
-              <input
-                type="text"
-                class="inline-input remarks-input"
-                placeholder="Add remarks..."
-                [(ngModel)]="editingValue"
-                (keydown.enter)="saveInlineEdit(row, 'remarks')"
-                (keydown.escape)="cancelEdit()"
-                (blur)="saveInlineEdit(row, 'remarks')"
-                autofocus
-              />
-            } @else {
-              <button
-                type="button"
-                class="remarks-trigger"
-                [matTooltip]="row.remarks ? row.remarks + ' (Click to edit)' : 'Click to add remarks'"
-                (click)="startEdit(row, 'remarks')"
-              >
-                @if (row.remarks) {
-                  <span class="remarks-text">{{ row.remarks }}</span>
-                } @else {
-                  <span class="remarks-placeholder">+ Add remarks</span>
+                @if (auth.canCreateCr()) {
+                  <button
+                    type="button"
+                    class="action-icon-btn"
+                    aria-label="Edit CR Form"
+                    matTooltip="Edit CR Form"
+                    (click)="openEditCr(row)"
+                  >
+                    <mat-icon>edit_note</mat-icon>
+                  </button>
                 }
-              </button>
-            }
-          </td>
-        </ng-container>
-
-        <!-- 13. Actions (Sticky Right) -->
-        <ng-container matColumnDef="actions" stickyEnd>
-          <th mat-header-cell *matHeaderCellDef class="col-actions">Actions</th>
-          <td mat-cell *matCellDef="let row" class="col-actions">
-            <div class="row-actions">
-              <button
-                type="button"
-                class="action-icon-btn"
-                matTooltip="View CR Details"
-                (click)="openDetails(row)"
-              >
-                <mat-icon>visibility</mat-icon>
-              </button>
-              <button
-                type="button"
-                class="action-icon-btn"
-                matTooltip="Edit CR Form"
-                (click)="openEditCr(row)"
-              >
-                <mat-icon>edit_note</mat-icon>
-              </button>
-              <button
-                type="button"
-                class="action-icon-btn danger"
-                matTooltip="Delete CR"
-                (click)="confirmDeleteCr(row)"
-              >
-                <mat-icon>delete_outline</mat-icon>
-              </button>
-            </div>
-          </td>
-        </ng-container>
-
-        <tr mat-header-row *matHeaderRowDef="displayedColumns; sticky: true"></tr>
-        <tr mat-row *matRowDef="let row; columns: displayedColumns"></tr>
-
-        <tr class="mat-row empty-row" *matNoDataRow>
-          <td class="mat-cell" [attr.colspan]="displayedColumns.length">
-            <div class="empty-state">
-              <mat-icon>inbox</mat-icon>
-              <div>
-                <strong>
-                  {{
-                    hasActiveFilters()
-                      ? 'No CRs match the current filters'
-                      : 'No Change Requests in ' + (activeBucket()?.name || 'this project') + ' yet'
-                  }}
-                </strong>
-                <p>
-                  {{
-                    hasActiveFilters()
-                      ? 'Try clearing search/filters or switch to another Project tab.'
-                      : 'Click below to create the first CR under this project.'
-                  }}
-                </p>
+                @if (auth.canDelete()) {
+                  <button
+                    type="button"
+                    class="action-icon-btn danger"
+                    aria-label="Delete CR"
+                    matTooltip="Delete CR"
+                    (click)="confirmDeleteCr(row)"
+                  >
+                    <mat-icon>delete_outline</mat-icon>
+                  </button>
+                }
               </div>
-              @if (hasActiveFilters()) {
-                <button mat-stroked-button (click)="clearFilters()">Reset Filters</button>
-              } @else {
-                <button mat-flat-button color="primary" (click)="openCreateCr()">
-                  <mat-icon>add</mat-icon>
-                  Create First CR
-                </button>
-              }
-            </div>
-          </td>
-        </tr>
-      </table>
-    </div>
+            </td>
+          </ng-container>
 
-    <div class="table-footer">
-      <div class="footer-left">
-        Showing <strong>{{ filteredCrs().length }}</strong> of
-        <strong>{{ tabCrs().length }}</strong> CRs in
-        <strong>{{ activeBucket()?.name || 'All CRs' }}</strong> (newest first) &middot; Click any
-        cell to update inline or attach multiple document versions.
+          <tr mat-header-row *matHeaderRowDef="displayedColumns(); sticky: true"></tr>
+          <tr mat-row *matRowDef="let row; columns: displayedColumns()"></tr>
+
+          <tr class="mat-row empty-row" *matNoDataRow>
+            <td class="mat-cell" [attr.colspan]="displayedColumns().length">
+              <div class="empty-state">
+                <mat-icon>inbox</mat-icon>
+                <div>
+                  <strong>
+                    {{
+                      hasActiveFilters()
+                        ? 'No CRs match the current filters'
+                        : 'No Change Requests in ' + (activeBucket()?.name || 'this project') + ' yet'
+                    }}
+                  </strong>
+                  <p>
+                    {{
+                      hasActiveFilters()
+                        ? 'Try clearing search/filters or switch to another Project tab.'
+                        : 'No CRs recorded under this project yet.'
+                    }}
+                  </p>
+                </div>
+                @if (hasActiveFilters()) {
+                  <button mat-stroked-button (click)="clearFilters()">Reset Filters</button>
+                } @else if (auth.canCreateCr()) {
+                  <button mat-flat-button color="primary" (click)="openCreateCr()">
+                    <mat-icon>add</mat-icon>
+                    Create First CR
+                  </button>
+                }
+              </div>
+            </td>
+          </tr>
+        </table>
       </div>
-      <div class="footer-right">
-        <mat-icon>storage</mat-icon>
-        <span>Persisted locally in IndexedDB</span>
+
+      <div class="table-footer">
+        <div class="footer-left">
+          Showing <strong>{{ filteredCrs().length }}</strong> of
+          <strong>{{ tabCrs().length }}</strong> CRs in
+          <strong>{{ activeBucket()?.name || 'All CRs' }}</strong> (newest first) &middot; Role:
+          <strong>{{ auth.roleLabel() }}</strong>
+        </div>
+        <div class="footer-right">
+          <mat-icon>dns</mat-icon>
+          <span>Connected to MySQL Backend</span>
+        </div>
       </div>
     </div>
-  </div>
   }
 </div>

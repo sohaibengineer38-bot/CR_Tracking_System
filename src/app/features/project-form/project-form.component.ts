@@ -30,6 +30,7 @@ import {
   formatFileSize,
 } from '../../core/models/project.model';
 import { ProjectStoreService } from '../../core/services/project-store.service';
+import { AuthService } from '../../core/services/auth.service';
 import {
   DocumentPreviewDialogComponent,
   DocumentPreviewDialogData,
@@ -80,6 +81,7 @@ export class ProjectFormComponent implements OnInit {
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
   protected readonly store = inject(ProjectStoreService);
+  protected readonly auth = inject(AuthService);
   private readonly dialog = inject(MatDialog);
   private readonly snackBar = inject(MatSnackBar);
 
@@ -349,7 +351,7 @@ export class ProjectFormComponent implements OnInit {
       a.remove();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
     } else if (item.existingMeta) {
-      await this.store.downloadDocument(item.existingMeta.id);
+      await this.store.downloadDocument(item.existingMeta.id, item.existingMeta.fileName);
     }
   }
 
