@@ -15,6 +15,7 @@ import {
   computeCrStats,
   isPendingSdSignOff,
   isPendingUat,
+  isTimelineSlipped,
 } from '../models/project.model';
 import { AuthService } from './auth.service';
 
@@ -77,6 +78,7 @@ export class ProjectStoreService {
       let onHold = 0;
       let pendingSdSignOff = 0;
       let pendingUat = 0;
+      let slippedTimeline = 0;
       let totalManDays = 0;
 
       for (const cr of bucketCrs) {
@@ -86,6 +88,7 @@ export class ProjectStoreService {
         else if (cr.crStatus === 'On Hold') onHold++;
         if (isPendingSdSignOff(cr)) pendingSdSignOff++;
         if (isPendingUat(cr)) pendingUat++;
+        if (isTimelineSlipped(cr)) slippedTimeline++;
       }
 
       return {
@@ -96,6 +99,7 @@ export class ProjectStoreService {
         onHold,
         pendingSdSignOff,
         pendingUat,
+        slippedTimeline,
         totalManDays,
       };
     });
@@ -247,7 +251,9 @@ export class ProjectStoreService {
         sdStatus: formValue.sdStatus,
         devKickOffDate: formValue.devKickOffDate,
         developmentStatus: formValue.developmentStatus,
+        uatDate: formValue.uatDate,
         uatStatus: formValue.uatStatus,
+        productionDate: formValue.productionDate,
         remarks: formValue.remarks?.trim() ?? '',
       })
     );
@@ -295,7 +301,21 @@ export class ProjectStoreService {
       }
     }
     if ('developmentStatus' in patch) payload['developmentStatus'] = patch.developmentStatus;
+    if ('uatDate' in patch) {
+      if (patch.uatDate === null) {
+        payload['clearUatDate'] = true;
+      } else {
+        payload['uatDate'] = patch.uatDate;
+      }
+    }
     if ('uatStatus' in patch) payload['uatStatus'] = patch.uatStatus;
+    if ('productionDate' in patch) {
+      if (patch.productionDate === null) {
+        payload['clearProductionDate'] = true;
+      } else {
+        payload['productionDate'] = patch.productionDate;
+      }
+    }
     if ('remarks' in patch) payload['remarks'] = patch.remarks;
 
     let updated: ChangeRequestRecord | undefined;

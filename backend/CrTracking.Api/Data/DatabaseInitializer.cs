@@ -17,8 +17,61 @@ public sealed class DatabaseInitializer(
         await conn.OpenAsync();
 
         await CreateTablesAsync(conn);
+        await EnsureNewColumnsAsync(conn);
         var superAdminId = await EnsureSuperAdminAsync(conn);
         await SeedInitialSampleDataIfEmptyAsync(conn, superAdminId);
+        await BackfillSampleTimelineDatesIfUnsetAsync(conn);
+    }
+
+    private static async Task EnsureNewColumnsAsync(System.Data.IDbConnection conn)
+    {
+        var hasUatDate = await conn.ExecuteScalarAsync<int>(
+            """
+            SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS
+            WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'change_requests' AND COLUMN_NAME = 'uat_date'
+            """);
+
+        if (hasUatDate == 0)
+        {
+            await conn.ExecuteAsync("ALTER TABLE change_requests ADD COLUMN uat_date DATE NULL AFTER development_status");
+        }
+
+        var hasProdDate = await conn.ExecuteScalarAsync<int>(
+            """
+            SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS
+            WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'change_requests' AND COLUMN_NAME = 'production_date'
+            """);
+
+        if (hasProdDate == 0)
+        {
+            await conn.ExecuteAsync("ALTER TABLE change_requests ADD COLUMN production_date DATE NULL AFTER uat_status");
+        }
+    }
+
+    private static async Task BackfillSampleTimelineDatesIfUnsetAsync(System.Data.IDbConnection conn)
+    {
+        // Populate realistic UAT & Production dates on seeded sample CRs if they are still NULL (one-time)
+        var anySet = await conn.ExecuteScalarAsync<int>(
+            "SELECT COUNT(*) FROM change_requests WHERE uat_date IS NOT NULL OR production_date IS NOT NULL");
+        if (anySet > 0) return;
+
+        var updates = new (string Id, string? UatDate, string? ProdDate)[]
+        {
+            ("cr-ptml-001", "2026-09-25", "2026-10-08"),
+            ("cr-ptml-002", "2026-12-05", "2026-12-20"), // Slipped UAT!
+            ("cr-ptml-003", "2026-12-22", "2027-01-05"),
+            ("cr-onic-002", "2026-12-08", "2026-12-18"), // Slipped UAT!
+            ("cr-jazz-001", "2026-12-10", "2026-12-12"), // Slipped UAT & Prod!
+            ("cr-jazz-002", "2026-12-24", "2027-01-08"),
+            ("cr-erp-001",  "2026-10-18", "2026-11-01")
+        };
+
+        foreach (var (id, uat, prod) in updates)
+        {
+            await conn.ExecuteAsync(
+                "UPDATE change_requests SET uat_date = @UatDate, production_date = @ProdDate WHERE id = @Id",
+                new { Id = id, UatDate = uat, ProdDate = prod });
+        }
     }
 
     private static async Task CreateTablesAsync(System.Data.IDbConnection conn)

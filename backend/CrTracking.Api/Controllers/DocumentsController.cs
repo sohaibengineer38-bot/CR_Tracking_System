@@ -37,12 +37,12 @@ public sealed class DocumentsController(
         {
             return Forbid();
         }
-        if (role == AppRoles.QA && category != DocumentCategories.TestCases)
+        if (role == AppRoles.QA && !DocumentCategories.IsQaUploadable(category))
         {
             return StatusCode(StatusCodes.Status403Forbidden,
-                new { message = "QA role is only permitted to upload Test Cases." });
+                new { message = "QA role is only permitted to upload Test Cases and Remarks attachments." });
         }
-        if (!AppRoles.CanUploadAllDocuments(role) && !AppRoles.CanUploadTestCases(role))
+        if (!AppRoles.CanUploadAllDocuments(role) && !AppRoles.CanUploadQaDocuments(role))
         {
             return Forbid();
         }

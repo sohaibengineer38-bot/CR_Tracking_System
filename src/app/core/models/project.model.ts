@@ -33,7 +33,9 @@ export type DocumentCategory =
   | 'manDaysBreakdown'
   | 'purchaseOrder'
   | 'sdDocument'
-  | 'testCases';
+  | 'testCases'
+  | 'mopDocument'
+  | 'remarksDocument';
 
 export interface DocumentAttachmentMeta {
   id: string;
@@ -41,7 +43,9 @@ export interface DocumentAttachmentMeta {
   fileName: string;
   mimeType: string;
   size: number;
+  versionNumber?: number;
   uploadedAt: string;
+  uploadedBy?: string | null;
 }
 
 export interface StoredDocumentRecord extends DocumentAttachmentMeta {
@@ -75,8 +79,12 @@ export interface ChangeRequestRecord {
   devKickOffDate: string | null; // YYYY-MM-DD
   developmentStatus: DevelopmentStatus;
   testCases: DocumentAttachmentMeta[];
+  uatDate: string | null; // YYYY-MM-DD
   uatStatus: UatStatus;
+  productionDate: string | null; // YYYY-MM-DD
+  mopDocument: DocumentAttachmentMeta[];
   remarks: string;
+  remarksDocument: DocumentAttachmentMeta[];
   createdAt: string;
   updatedAt: string;
 }
@@ -90,7 +98,9 @@ export interface CrFormValue {
   sdStatus: SdStatus;
   devKickOffDate: string | null;
   developmentStatus: DevelopmentStatus;
+  uatDate: string | null;
   uatStatus: UatStatus;
+  productionDate: string | null;
   remarks: string;
 }
 
@@ -104,6 +114,7 @@ export interface DashboardStats {
   cancelled: number;
   pendingSdSignOff: number;
   pendingUat: number;
+  slippedTimeline: number;
   totalManDays: number;
   inProgressManDays: number;
   completedManDays: number;
@@ -112,6 +123,8 @@ export interface DashboardStats {
   poAttachedCount: number;
   sdAttachedCount: number;
   testCasesAttachedCount: number;
+  mopAttachedCount: number;
+  remarksDocAttachedCount: number;
 }
 
 export interface ProjectSummaryRow {
@@ -122,6 +135,7 @@ export interface ProjectSummaryRow {
   onHold: number;
   pendingSdSignOff: number;
   pendingUat: number;
+  slippedTimeline: number;
   totalManDays: number;
 }
 
@@ -134,6 +148,7 @@ export interface TrackerFilterPreset {
   sdStatus?: SdStatus | 'ALL' | 'PENDING_SIGNOFF';
   uatStatus?: UatStatus | 'ALL' | 'PENDING_UAT';
   developmentStatus?: DevelopmentStatus | 'ALL';
+  slippedOnly?: boolean;
 }
 
 export const ALL_DOCUMENT_CATEGORIES: readonly DocumentCategory[] = [
@@ -142,6 +157,8 @@ export const ALL_DOCUMENT_CATEGORIES: readonly DocumentCategory[] = [
   'purchaseOrder',
   'sdDocument',
   'testCases',
+  'mopDocument',
+  'remarksDocument',
 ];
 
 export const CR_STATUS_OPTIONS: readonly CrStatus[] = [
@@ -184,10 +201,20 @@ export const DOCUMENT_CATEGORY_LABELS: Record<DocumentCategory, string> = {
   purchaseOrder: 'Purchase Order',
   sdDocument: 'SD Document',
   testCases: 'Test Cases',
+  mopDocument: 'MOP Document',
+  remarksDocument: 'Remarks Attachment',
 };
 
 export const ACCEPTED_DOCUMENT_TYPES =
   '.pdf,.doc,.docx,.xls,.xlsx,.csv,.txt,.png,.jpg,.jpeg,.webp';
+
+export function getTodayIsoDate(): string {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
 
 export function isPendingSdSignOff(cr: ChangeRequestRecord): boolean {
   if (cr.crStatus === 'Completed' || cr.crStatus === 'Cancelled') {
@@ -211,10 +238,41 @@ export function isPendingUat(cr: ChangeRequestRecord): boolean {
   );
 }
 
+/**
+ * A CR has slipped its timeline if it is active (not Completed/Cancelled) and:
+ * - Target UAT Date is in the past while UAT is not yet Passed / Signed Off, OR
+ * - Target Production Date is in the past while CR is not yet Completed.
+ */
+export function isTimelineSlipped(cr: ChangeRequestRecord, todayIso = getTodayIsoDate()): boolean {
+  if (cr.crStatus === 'Completed' || cr.crStatus === 'Cancelled') {
+    return false;
+  }
+
+  const uatDone = cr.uatStatus === 'Passed' || cr.uatStatus === 'Signed Off';
+  const uatSlipped = Boolean(cr.uatDate && cr.uatDate < todayIso && !uatDone);
+  const prodSlipped = Boolean(cr.productionDate && cr.productionDate < todayIso);
+
+  return uatSlipped || prodSlipped;
+}
+
+export function getSlipReason(cr: ChangeRequestRecord, todayIso = getTodayIsoDate()): string {
+  if (cr.crStatus === 'Completed' || cr.crStatus === 'Cancelled') return '';
+  const reasons: string[] = [];
+  const uatDone = cr.uatStatus === 'Passed' || cr.uatStatus === 'Signed Off';
+  if (cr.uatDate && cr.uatDate < todayIso && !uatDone) {
+    reasons.push(`UAT target (${cr.uatDate}) slipped`);
+  }
+  if (cr.productionDate && cr.productionDate < todayIso) {
+    reasons.push(`Production target (${cr.productionDate}) slipped`);
+  }
+  return reasons.join(' · ');
+}
+
 export function computeCrStats(
   crs: ChangeRequestRecord[],
   totalProjects: number
 ): DashboardStats {
+  const todayIso = getTodayIsoDate();
   let inProgress = 0;
   let completed = 0;
   let onHold = 0;
@@ -222,6 +280,7 @@ export function computeCrStats(
   let cancelled = 0;
   let pendingSdSignOff = 0;
   let pendingUat = 0;
+  let slippedTimeline = 0;
   let totalManDays = 0;
   let inProgressManDays = 0;
   let completedManDays = 0;
@@ -230,6 +289,8 @@ export function computeCrStats(
   let poAttachedCount = 0;
   let sdAttachedCount = 0;
   let testCasesAttachedCount = 0;
+  let mopAttachedCount = 0;
+  let remarksDocAttachedCount = 0;
 
   for (const cr of crs) {
     const md = cr.manDays ?? 0;
@@ -257,11 +318,14 @@ export function computeCrStats(
 
     if (isPendingSdSignOff(cr)) pendingSdSignOff++;
     if (isPendingUat(cr)) pendingUat++;
+    if (isTimelineSlipped(cr, todayIso)) slippedTimeline++;
     if (cr.brdDocument.length > 0) brdAttachedCount++;
     if (cr.manDaysBreakdown.length > 0) manDaysDocAttachedCount++;
     if (cr.purchaseOrder.length > 0) poAttachedCount++;
     if (cr.sdDocument.length > 0) sdAttachedCount++;
     if (cr.testCases.length > 0) testCasesAttachedCount++;
+    if (cr.mopDocument.length > 0) mopAttachedCount++;
+    if (cr.remarksDocument.length > 0) remarksDocAttachedCount++;
   }
 
   return {
@@ -274,6 +338,7 @@ export function computeCrStats(
     cancelled,
     pendingSdSignOff,
     pendingUat,
+    slippedTimeline,
     totalManDays,
     inProgressManDays,
     completedManDays,
@@ -282,6 +347,8 @@ export function computeCrStats(
     poAttachedCount,
     sdAttachedCount,
     testCasesAttachedCount,
+    mopAttachedCount,
+    remarksDocAttachedCount,
   };
 }
 

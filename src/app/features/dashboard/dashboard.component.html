@@ -1,18 +1,30 @@
 <div class="dashboard-page">
+  <!-- Header & Date/Project Filters -->
   <div class="page-header">
     <div>
-      <h1>Unified CR Portfolio Dashboard</h1>
+      <h1>
+        @if (selectedProject(); as proj) {
+          {{ proj.name }} — Project Dashboard
+        } @else {
+          Unified CR Portfolio Dashboard
+        }
+      </h1>
       <p class="subtitle">
-        Consolidated overview across <strong>{{ stats().totalProjects }} Projects</strong> and
-        <strong>{{ stats().totalCrs }} Change Requests</strong> from MySQL. Click any KPI tile or
-        Project row to drill into the tracker.
+        Showing <strong>{{ stats().totalCrs }} Change Requests</strong>
+        @if (selectedProject(); as proj) {
+          for <span class="project-chip">{{ proj.code }}</span>
+        } @else {
+          across <strong>{{ stats().totalProjects }} Projects</strong>
+        }
+        &middot; Window:
+        <span class="window-chip">{{ activeDateWindow().label }}</span>
       </p>
     </div>
     <div class="header-actions">
-      <a mat-stroked-button routerLink="/tracker">
+      <button type="button" mat-stroked-button (click)="openCurrentTracker()">
         <mat-icon>table_rows</mat-icon>
-        Open CR Tracker
-      </a>
+        {{ selectedProject() ? 'Open ' + selectedProject()!.code + ' Tracker' : 'Open CR Tracker' }}
+      </button>
       @if (auth.canCreateCr()) {
         <a mat-flat-button color="primary" routerLink="/crs/new">
           <mat-icon>add</mat-icon>
@@ -22,77 +34,438 @@
     </div>
   </div>
 
-  <!-- 6 Core KPI Cards (Aggregated Across All Projects) -->
+  <!-- Project & Date Filter Bar -->
+  <div class="date-filter-bar">
+    <div class="filter-left-group">
+      <div class="project-filter-wrap">
+        <mat-icon class="filter-proj-ic">workspaces</mat-icon>
+        <mat-form-field appearance="outline" class="compact-field project-select-field">
+          <mat-label>Project View</mat-label>
+          <mat-select
+            [value]="selectedProjectId()"
+            (selectionChange)="selectProject($event.value)"
+            aria-label="Filter dashboard by project"
+          >
+            <mat-option value="ALL">
+              All Projects ({{ store.projectBuckets().length }})
+            </mat-option>
+            @for (proj of store.projectBuckets(); track proj.id) {
+              <mat-option [value]="proj.id">
+                {{ proj.code === proj.name ? proj.name : proj.code + ' — ' + proj.name }}
+                ({{ projectCrCounts()[proj.id] ?? 0 }} CRs)
+              </mat-option>
+            }
+          </mat-select>
+        </mat-form-field>
+      </div>
+
+      <span class="filter-divider" aria-hidden="true"></span>
+
+      <div class="preset-pills">
+        <mat-icon class="filter-cal-ic">date_range</mat-icon>
+        @for (preset of datePresets; track preset.id) {
+          <button
+            type="button"
+            class="preset-btn"
+            [class.active]="selectedPreset() === preset.id"
+            (click)="selectPreset(preset.id)"
+          >
+            {{ preset.label }}
+          </button>
+        }
+      </div>
+    </div>
+
+    <div class="filter-right-group">
+      @if (selectedPreset() === 'CUSTOM') {
+        <div class="custom-range-inputs">
+          <mat-form-field appearance="outline" class="compact-field range-field">
+            <mat-label>From Date</mat-label>
+            <input
+              matInput
+              [matDatepicker]="fromPicker"
+              [ngModel]="customStartDate()"
+              (dateChange)="customStartDate.set($event.value)"
+            />
+            <mat-datepicker-toggle matIconSuffix [for]="fromPicker"></mat-datepicker-toggle>
+            <mat-datepicker #fromPicker></mat-datepicker>
+          </mat-form-field>
+
+          <mat-form-field appearance="outline" class="compact-field range-field">
+            <mat-label>To Date</mat-label>
+            <input
+              matInput
+              [matDatepicker]="toPicker"
+              [ngModel]="customEndDate()"
+              (dateChange)="customEndDate.set($event.value)"
+            />
+            <mat-datepicker-toggle matIconSuffix [for]="toPicker"></mat-datepicker-toggle>
+            <mat-datepicker #toPicker></mat-datepicker>
+          </mat-form-field>
+        </div>
+      }
+
+      @if (hasActiveFilters()) {
+        <button type="button" class="reset-filter-btn" (click)="resetFilters()">
+          <mat-icon>filter_alt_off</mat-icon>
+          Reset
+        </button>
+      }
+    </div>
+  </div>
+
+  <!-- 7 Visually Highlighted KPI Widgets with Semantic Borders -->
   <div class="kpi-grid">
-    <button type="button" class="kpi-card" (click)="drillDown({})">
+    <button type="button" class="kpi-card card-total" (click)="drillDown({})">
       <div class="kpi-top">
-        <span class="kpi-title">Total CRs</span>
+        <span class="kpi-title highlight-slate">Total CRs</span>
         <span class="kpi-icon tone-slate"><mat-icon>folder_copy</mat-icon></span>
       </div>
       <div class="kpi-number">{{ stats().totalCrs }}</div>
       <div class="kpi-sub">
-        {{ stats().totalProjects }} projects
+        @if (selectedProject(); as proj) {
+          {{ proj.code }} project
+        } @else {
+          {{ stats().totalProjects }} projects
+        }
         @if (auth.canViewFinancials()) {
           &middot; {{ stats().totalManDays }} MD
         }
       </div>
     </button>
 
-    <button type="button" class="kpi-card" (click)="drillDown({ crStatus: 'In Progress' })">
+    <button
+      type="button"
+      class="kpi-card card-progress"
+      (click)="drillDown({ crStatus: 'In Progress' })"
+    >
       <div class="kpi-top">
-        <span class="kpi-title">In Progress</span>
+        <span class="kpi-title highlight-blue">In Progress</span>
         <span class="kpi-icon tone-blue"><mat-icon>autorenew</mat-icon></span>
       </div>
-      <div class="kpi-number">{{ stats().inProgress }}</div>
+      <div class="kpi-number text-blue">{{ stats().inProgress }}</div>
       <div class="kpi-sub">
-        {{ auth.canViewFinancials() ? stats().inProgressManDays + ' MD active effort' : 'Active delivery items' }}
+        {{ auth.canViewFinancials() ? stats().inProgressManDays + ' MD active' : 'Active delivery' }}
       </div>
     </button>
 
-    <button type="button" class="kpi-card" (click)="drillDown({ crStatus: 'Completed' })">
+    <button
+      type="button"
+      class="kpi-card card-completed"
+      (click)="drillDown({ crStatus: 'Completed' })"
+    >
       <div class="kpi-top">
-        <span class="kpi-title">Completed</span>
+        <span class="kpi-title highlight-green">Completed</span>
         <span class="kpi-icon tone-green"><mat-icon>check_circle</mat-icon></span>
       </div>
-      <div class="kpi-number">{{ stats().completed }}</div>
+      <div class="kpi-number text-green">{{ stats().completed }}</div>
       <div class="kpi-sub">
-        {{ auth.canViewFinancials() ? stats().completedManDays + ' MD delivered' : 'Delivered CRs' }}
+        {{
+          auth.canViewFinancials()
+            ? stats().completedManDays + ' MD delivered'
+            : completionRatePct() + '% completion rate'
+        }}
       </div>
     </button>
 
-    <button type="button" class="kpi-card" (click)="drillDown({ crStatus: 'On Hold' })">
+    <button
+      type="button"
+      class="kpi-card card-hold"
+      (click)="drillDown({ crStatus: 'On Hold' })"
+    >
       <div class="kpi-top">
-        <span class="kpi-title">On Hold</span>
+        <span class="kpi-title highlight-orange">On Hold</span>
         <span class="kpi-icon tone-orange"><mat-icon>pause_circle</mat-icon></span>
       </div>
-      <div class="kpi-number">{{ stats().onHold }}</div>
-      <div class="kpi-sub">{{ stats().notStarted }} not started yet</div>
+      <div class="kpi-number text-orange">{{ stats().onHold }}</div>
+      <div class="kpi-sub">{{ stats().notStarted }} not started</div>
     </button>
 
-    <button type="button" class="kpi-card" (click)="drillDown({ sdStatus: 'PENDING_SIGNOFF' })">
+    <button
+      type="button"
+      class="kpi-card card-sd"
+      (click)="drillDown({ sdStatus: 'PENDING_SIGNOFF' })"
+    >
       <div class="kpi-top">
-        <span class="kpi-title">Pending SD Sign-Off</span>
+        <span class="kpi-title highlight-amber">Pending SD</span>
         <span class="kpi-icon tone-amber"><mat-icon>rate_review</mat-icon></span>
       </div>
-      <div class="kpi-number">{{ stats().pendingSdSignOff }}</div>
-      <div class="kpi-sub">Awaiting SD prep or sign-off</div>
+      <div class="kpi-number text-amber">{{ stats().pendingSdSignOff }}</div>
+      <div class="kpi-sub">Awaiting SD sign-off</div>
     </button>
 
-    <button type="button" class="kpi-card" (click)="drillDown({ uatStatus: 'PENDING_UAT' })">
+    <button
+      type="button"
+      class="kpi-card card-uat"
+      (click)="drillDown({ uatStatus: 'PENDING_UAT' })"
+    >
       <div class="kpi-top">
-        <span class="kpi-title">Pending UAT</span>
+        <span class="kpi-title highlight-purple">Pending UAT</span>
         <span class="kpi-icon tone-purple"><mat-icon>fact_check</mat-icon></span>
       </div>
-      <div class="kpi-number">{{ stats().pendingUat }}</div>
-      <div class="kpi-sub">Pending, active, or rework UAT</div>
+      <div class="kpi-number text-purple">{{ stats().pendingUat }}</div>
+      <div class="kpi-sub">Pending / active UAT</div>
+    </button>
+
+    <button
+      type="button"
+      class="kpi-card card-slipped"
+      matTooltip="Active CRs whose target UAT Date or Production Date has passed"
+      (click)="drillDown({ slippedOnly: true })"
+    >
+      <div class="kpi-top">
+        <span class="kpi-title highlight-red">Slipped Timeline</span>
+        <span class="kpi-icon tone-red"><mat-icon>warning_amber</mat-icon></span>
+      </div>
+      <div class="kpi-number text-red">{{ stats().slippedTimeline }}</div>
+      <div class="kpi-sub">Past UAT or Prod date</div>
     </button>
   </div>
 
-  <!-- Breakdown by Project Bucket -->
+  <!-- Row 2: Easy Single-Sight CR Status Visuals + Stage Health -->
+  <div class="visuals-grid">
+    <!-- Left: Donut Chart for Overall CR Status -->
+    <div class="panel">
+      <div class="panel-header">
+        <div>
+          <h2>CR Status at a Glance</h2>
+          <span class="panel-meta">Overall breakdown of CRs in selected window</span>
+        </div>
+        <span class="completion-badge">{{ completionRatePct() }}% Completed</span>
+      </div>
+
+      <div class="donut-layout">
+        <div class="donut-wrap">
+          <svg viewBox="0 0 140 140" class="donut-svg" aria-label="CR Status Donut Chart">
+            <circle cx="70" cy="70" r="52" fill="none" stroke="#eef2f7" stroke-width="18" />
+            @for (seg of donutSegments(); track seg.label) {
+              @if (seg.count > 0) {
+                <circle
+                  cx="70"
+                  cy="70"
+                  r="52"
+                  fill="none"
+                  [attr.stroke]="seg.color"
+                  stroke-width="18"
+                  [attr.stroke-dasharray]="seg.dashArray"
+                  [attr.stroke-dashoffset]="seg.dashOffset"
+                  transform="rotate(-90 70 70)"
+                />
+              }
+            }
+          </svg>
+          <div class="donut-center">
+            <span class="donut-total">{{ stats().totalCrs }}</span>
+            <span class="donut-sub">Total CRs</span>
+          </div>
+        </div>
+
+        <div class="donut-legend">
+          @for (seg of donutSegments(); track seg.label) {
+            <button
+              type="button"
+              class="legend-tile"
+              (click)="drillDown({ crStatus: $any(seg.label) })"
+            >
+              <span class="legend-dot" [style.background-color]="seg.color"></span>
+              <span class="legend-name">{{ seg.label }}</span>
+              <strong class="legend-count">{{ seg.count }}</strong>
+              <span class="legend-pct">{{ seg.pct }}%</span>
+            </button>
+          }
+        </div>
+      </div>
+    </div>
+
+    <!-- Right: Simple 3-Stage Delivery Pipeline Health -->
+    <div class="panel">
+      <div class="panel-header">
+        <div>
+          <h2>Delivery Pipeline Health</h2>
+          <span class="panel-meta">Green = Done &middot; Blue/Amber = Active &middot; Gray = Pending</span>
+        </div>
+      </div>
+
+      <div class="stage-list">
+        @for (stage of stageBars(); track stage.title) {
+          <div class="stage-item">
+            <div class="stage-head">
+              <strong>{{ stage.title }}</strong>
+              <span class="stage-summary">
+                <span class="st-done">{{ stage.doneCount }} {{ stage.doneLabel }}</span>
+                &middot;
+                <span class="st-active">{{ stage.activeCount }} {{ stage.activeLabel }}</span>
+                &middot;
+                <span class="st-pend">{{ stage.pendingCount }} {{ stage.pendingLabel }}</span>
+              </span>
+            </div>
+            <div class="stacked-track">
+              @if (stage.donePct > 0) {
+                <div
+                  class="seg-done"
+                  [style.width.%]="stage.donePct"
+                  [matTooltip]="stage.doneLabel + ': ' + stage.doneCount + ' (' + stage.donePct + '%)'"
+                >
+                  @if (stage.donePct >= 14) {
+                    {{ stage.donePct }}%
+                  }
+                </div>
+              }
+              @if (stage.activePct > 0) {
+                <div
+                  class="seg-active"
+                  [style.width.%]="stage.activePct"
+                  [matTooltip]="stage.activeLabel + ': ' + stage.activeCount + ' (' + stage.activePct + '%)'"
+                >
+                  @if (stage.activePct >= 14) {
+                    {{ stage.activePct }}%
+                  }
+                </div>
+              }
+              @if (stage.pendingPct > 0) {
+                <div
+                  class="seg-pending"
+                  [style.width.%]="stage.pendingPct"
+                  [matTooltip]="stage.pendingLabel + ': ' + stage.pendingCount + ' (' + stage.pendingPct + '%)'"
+                >
+                  @if (stage.pendingPct >= 14) {
+                    {{ stage.pendingPct }}%
+                  }
+                </div>
+              }
+            </div>
+          </div>
+        }
+      </div>
+    </div>
+  </div>
+
+  <!-- Row 3: Simple Month-Wise Reporting & Comparison -->
+  <div class="panel">
+    <div class="panel-header monthly-header">
+      <div>
+        <h2>
+          Month-Wise CR Reporting &amp; Comparison (Last 6 Months)
+          @if (selectedProject(); as proj) {
+            <span class="project-chip inline-chip">{{ proj.code }}</span>
+          }
+        </h2>
+        <span class="panel-meta">Simple side-by-side view of CRs Created vs. CRs Completed each month</span>
+      </div>
+
+      <div class="mom-cards">
+        <div class="mom-pill">
+          <span class="mom-label">Created ({{ monthComparison().currentLabel }} vs {{ monthComparison().previousLabel }})</span>
+          <div class="mom-val-row">
+            <strong>{{ monthComparison().createdCurrent }}</strong>
+            <span class="mom-vs">vs {{ monthComparison().createdPrevious }}</span>
+            <span
+              class="mom-delta"
+              [class.up]="monthComparison().createdDelta > 0"
+              [class.down]="monthComparison().createdDelta < 0"
+            >
+              {{ monthComparison().createdDelta >= 0 ? '+' : '' }}{{ monthComparison().createdDelta }}
+            </span>
+          </div>
+        </div>
+
+        <div class="mom-pill">
+          <span class="mom-label">Completed ({{ monthComparison().currentLabel }} vs {{ monthComparison().previousLabel }})</span>
+          <div class="mom-val-row">
+            <strong class="text-green">{{ monthComparison().completedCurrent }}</strong>
+            <span class="mom-vs">vs {{ monthComparison().completedPrevious }}</span>
+            <span
+              class="mom-delta"
+              [class.up]="monthComparison().completedDelta > 0"
+              [class.down]="monthComparison().completedDelta < 0"
+            >
+              {{ monthComparison().completedDelta >= 0 ? '+' : '' }}{{ monthComparison().completedDelta }}
+            </span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="monthly-chart-wrap">
+      <div class="chart-legend-inline">
+        <span><i class="swatch created"></i> CRs Created</span>
+        <span><i class="swatch completed"></i> CRs Completed</span>
+      </div>
+
+      <div class="bar-chart">
+        @for (m of monthlyTrend(); track m.monthKey) {
+          <div class="month-col">
+            <div class="bars-pair">
+              <div class="bar-slot" [matTooltip]="m.label + ' — Created: ' + m.created">
+                <span class="bar-num">{{ m.created }}</span>
+                <div class="bar bar-created" [style.height.%]="m.createdHeightPct"></div>
+              </div>
+              <div class="bar-slot" [matTooltip]="m.label + ' — Completed: ' + m.completed">
+                <span class="bar-num green">{{ m.completed }}</span>
+                <div class="bar bar-completed" [style.height.%]="m.completedHeightPct"></div>
+              </div>
+            </div>
+            <div class="month-label">{{ m.shortLabel }}</div>
+          </div>
+        }
+      </div>
+    </div>
+  </div>
+
+  <!-- Row 4: Paginated Projects Summary (5 Projects Per Page) -->
   <div class="panel">
     <div class="panel-header">
-      <h2>Projects Summary</h2>
-      <span class="panel-meta">Click any project to open its dedicated tab in the tracker</span>
+      <div>
+        <h2>Projects Summary</h2>
+        <span class="panel-meta">
+          @if (selectedProject(); as proj) {
+            Filtered to <strong>{{ proj.name }}</strong> &middot; Click row to open its CR tab
+          } @else {
+            Showing {{ pagedProjectSummaries().length }} of {{ projectSummaries().length }} projects (5
+            per page) &middot; Click any project to open its tab
+          }
+        </span>
+      </div>
+
+      @if (selectedProject()) {
+        <button type="button" mat-stroked-button class="pager-btn" (click)="selectProject('ALL')">
+          <mat-icon>layers</mat-icon>
+          Show All Projects
+        </button>
+      } @else if (totalProjectPages() > 1) {
+        <div class="pager-controls">
+          <button
+            mat-stroked-button
+            class="pager-btn"
+            [disabled]="safePageIndex() === 0"
+            (click)="goToProjectsPage(safePageIndex() - 1)"
+          >
+            <mat-icon>chevron_left</mat-icon>
+            Prev
+          </button>
+
+          @for (p of pageNumbers(); track p) {
+            <button
+              type="button"
+              class="page-num-btn"
+              [class.active]="p === safePageIndex()"
+              (click)="goToProjectsPage(p)"
+            >
+              {{ p + 1 }}
+            </button>
+          }
+
+          <button
+            mat-stroked-button
+            class="pager-btn"
+            [disabled]="safePageIndex() >= totalProjectPages() - 1"
+            (click)="goToProjectsPage(safePageIndex() + 1)"
+          >
+            Next
+            <mat-icon>chevron_right</mat-icon>
+          </button>
+        </div>
+      }
     </div>
 
     <div class="queue-table-wrap">
@@ -106,13 +479,14 @@
             <th class="num-col">On Hold</th>
             <th class="num-col">Pending SD</th>
             <th class="num-col">Pending UAT</th>
+            <th class="num-col">Slipped</th>
             @if (auth.canViewFinancials()) {
               <th class="num-col">Total Effort</th>
             }
           </tr>
         </thead>
         <tbody>
-          @for (row of projectSummaries(); track row.project.id) {
+          @for (row of pagedProjectSummaries(); track row.project.id) {
             <tr class="clickable-row" (click)="openProjectTab(row.project.id)">
               <td>
                 <div class="project-bucket-cell">
@@ -131,6 +505,9 @@
               <td class="num-col orange-num">{{ row.onHold }}</td>
               <td class="num-col amber-num">{{ row.pendingSdSignOff }}</td>
               <td class="num-col purple-num">{{ row.pendingUat }}</td>
+              <td class="num-col" [class.red-num]="row.slippedTimeline > 0">
+                {{ row.slippedTimeline }}
+              </td>
               @if (auth.canViewFinancials()) {
                 <td class="num-col"><strong>{{ row.totalManDays }} MD</strong></td>
               }
@@ -141,174 +518,88 @@
     </div>
   </div>
 
-  <!-- Document Coverage Bar -->
-  <div class="panel coverage-panel">
-    <div class="panel-header">
-      <h2>Document Attachment Readiness (All CRs)</h2>
-      <span class="panel-meta">Multi-version artifacts stored on server</span>
-    </div>
-    <div class="coverage-grid">
-      <div class="coverage-item">
-        <div class="coverage-head">
-          <span>BRD Documents</span>
-          <strong>
-            {{ stats().brdAttachedCount }} / {{ stats().totalCrs }}
-            ({{ docPct(stats().brdAttachedCount) }}%)
-          </strong>
-        </div>
-        <div class="bar-track">
-          <div class="bar-fill teal" [style.width.%]="docPct(stats().brdAttachedCount)"></div>
-        </div>
-      </div>
-
-      @if (auth.canViewFinancials()) {
-        <div class="coverage-item">
-          <div class="coverage-head">
-            <span>Effort Breakdowns</span>
-            <strong>
-              {{ stats().manDaysDocAttachedCount }} / {{ stats().totalCrs }}
-              ({{ docPct(stats().manDaysDocAttachedCount) }}%)
-            </strong>
-          </div>
-          <div class="bar-track">
-            <div
-              class="bar-fill amber"
-              [style.width.%]="docPct(stats().manDaysDocAttachedCount)"
-            ></div>
-          </div>
-        </div>
-
-        <div class="coverage-item">
-          <div class="coverage-head">
-            <span>Purchase Orders</span>
-            <strong>
-              {{ stats().poAttachedCount }} / {{ stats().totalCrs }}
-              ({{ docPct(stats().poAttachedCount) }}%)
-            </strong>
-          </div>
-          <div class="bar-track">
-            <div class="bar-fill blue" [style.width.%]="docPct(stats().poAttachedCount)"></div>
-          </div>
-        </div>
-      }
-
-      <div class="coverage-item">
-        <div class="coverage-head">
-          <span>SD Documents</span>
-          <strong>
-            {{ stats().sdAttachedCount }} / {{ stats().totalCrs }}
-            ({{ docPct(stats().sdAttachedCount) }}%)
-          </strong>
-        </div>
-        <div class="bar-track">
-          <div class="bar-fill indigo" [style.width.%]="docPct(stats().sdAttachedCount)"></div>
-        </div>
-      </div>
-
-      <div class="coverage-item">
-        <div class="coverage-head">
-          <span>Test Cases</span>
-          <strong>
-            {{ stats().testCasesAttachedCount }} / {{ stats().totalCrs }}
-            ({{ docPct(stats().testCasesAttachedCount) }}%)
-          </strong>
-        </div>
-        <div class="bar-track">
-          <div class="bar-fill green" [style.width.%]="docPct(stats().testCasesAttachedCount)"></div>
-        </div>
-      </div>
-    </div>
-  </div>
-
-  <!-- Breakdown & Attention Required Grid -->
-  <div class="analytics-grid">
+  <!-- Row 5: Document Readiness + Pending Action Queue -->
+  <div class="bottom-grid">
     <div class="panel">
       <div class="panel-header">
-        <h2>CR Status Distribution</h2>
-        <span class="panel-meta">Across delivery phases</span>
+        <h2>Document Readiness</h2>
+        <span class="panel-meta">Server-persisted artifacts</span>
       </div>
-
-      <div class="breakdown-columns">
-        <div class="breakdown-group">
-          <h3>CR Status</h3>
-          @for (row of crBreakdown(); track row.label) {
-            <div class="dist-row">
-              <span class="dist-label">{{ row.label }}</span>
-              <div class="dist-bar-wrap">
-                <div
-                  class="dist-bar"
-                  [style.width.%]="row.pct"
-                  [style.background-color]="row.tone"
-                ></div>
-              </div>
-              <span class="dist-count">{{ row.count }}</span>
-            </div>
-          }
+      <div class="doc-bars-stack">
+        <div class="coverage-item">
+          <div class="coverage-head">
+            <span>BRD Documents</span>
+            <strong>{{ stats().brdAttachedCount }} / {{ stats().totalCrs }} ({{ docPct(stats().brdAttachedCount) }}%)</strong>
+          </div>
+          <div class="bar-track">
+            <div class="bar-fill teal" [style.width.%]="docPct(stats().brdAttachedCount)"></div>
+          </div>
         </div>
 
-        <div class="breakdown-group">
-          <h3>SD Status</h3>
-          @for (row of sdBreakdown(); track row.label) {
-            <div class="dist-row">
-              <span class="dist-label">{{ row.label }}</span>
-              <div class="dist-bar-wrap">
-                <div
-                  class="dist-bar"
-                  [style.width.%]="row.pct"
-                  [style.background-color]="row.tone"
-                ></div>
-              </div>
-              <span class="dist-count">{{ row.count }}</span>
+        @if (auth.canViewFinancials()) {
+          <div class="coverage-item">
+            <div class="coverage-head">
+              <span>Effort Breakdowns</span>
+              <strong>{{ stats().manDaysDocAttachedCount }} / {{ stats().totalCrs }} ({{ docPct(stats().manDaysDocAttachedCount) }}%)</strong>
             </div>
-          }
+            <div class="bar-track">
+              <div class="bar-fill amber" [style.width.%]="docPct(stats().manDaysDocAttachedCount)"></div>
+            </div>
+          </div>
+
+          <div class="coverage-item">
+            <div class="coverage-head">
+              <span>Purchase Orders</span>
+              <strong>{{ stats().poAttachedCount }} / {{ stats().totalCrs }} ({{ docPct(stats().poAttachedCount) }}%)</strong>
+            </div>
+            <div class="bar-track">
+              <div class="bar-fill blue" [style.width.%]="docPct(stats().poAttachedCount)"></div>
+            </div>
+          </div>
+        }
+
+        <div class="coverage-item">
+          <div class="coverage-head">
+            <span>SD Documents</span>
+            <strong>{{ stats().sdAttachedCount }} / {{ stats().totalCrs }} ({{ docPct(stats().sdAttachedCount) }}%)</strong>
+          </div>
+          <div class="bar-track">
+            <div class="bar-fill indigo" [style.width.%]="docPct(stats().sdAttachedCount)"></div>
+          </div>
         </div>
 
-        <div class="breakdown-group">
-          <h3>Development Status</h3>
-          @for (row of devBreakdown(); track row.label) {
-            <div class="dist-row">
-              <span class="dist-label">{{ row.label }}</span>
-              <div class="dist-bar-wrap">
-                <div
-                  class="dist-bar"
-                  [style.width.%]="row.pct"
-                  [style.background-color]="row.tone"
-                ></div>
-              </div>
-              <span class="dist-count">{{ row.count }}</span>
-            </div>
-          }
+        <div class="coverage-item">
+          <div class="coverage-head">
+            <span>Test Cases</span>
+            <strong>{{ stats().testCasesAttachedCount }} / {{ stats().totalCrs }} ({{ docPct(stats().testCasesAttachedCount) }}%)</strong>
+          </div>
+          <div class="bar-track">
+            <div class="bar-fill green" [style.width.%]="docPct(stats().testCasesAttachedCount)"></div>
+          </div>
         </div>
 
-        <div class="breakdown-group">
-          <h3>UAT Status</h3>
-          @for (row of uatBreakdown(); track row.label) {
-            <div class="dist-row">
-              <span class="dist-label">{{ row.label }}</span>
-              <div class="dist-bar-wrap">
-                <div
-                  class="dist-bar"
-                  [style.width.%]="row.pct"
-                  [style.background-color]="row.tone"
-                ></div>
-              </div>
-              <span class="dist-count">{{ row.count }}</span>
-            </div>
-          }
+        <div class="coverage-item">
+          <div class="coverage-head">
+            <span>MOP Documents</span>
+            <strong>{{ stats().mopAttachedCount }} / {{ stats().totalCrs }} ({{ docPct(stats().mopAttachedCount) }}%)</strong>
+          </div>
+          <div class="bar-track">
+            <div class="bar-fill slate" [style.width.%]="docPct(stats().mopAttachedCount)"></div>
+          </div>
         </div>
       </div>
     </div>
 
     <div class="panel">
       <div class="panel-header">
-        <h2>Pending Action &amp; Sign-Off Queue</h2>
+        <h2>Pending Action &amp; Slipped Timeline Queue</h2>
         <span class="panel-meta">{{ attentionCrs().length }} CRs</span>
       </div>
 
       @if (attentionCrs().length === 0) {
         <div class="empty-queue">
           <mat-icon>verified</mat-icon>
-          <span>All active CRs have PO, SD Sign-Off, and UAT cleared.</span>
+          <span>No slipped timelines or pending sign-offs in this date range.</span>
         </div>
       } @else {
         <div class="queue-table-wrap">
@@ -317,7 +608,7 @@
               <tr>
                 <th>Project / CR</th>
                 <th>Status</th>
-                <th>Pending Gate</th>
+                <th>Attention Reason</th>
                 @if (auth.canViewFinancials()) {
                   <th class="num-col">MD</th>
                 }
@@ -325,12 +616,15 @@
             </thead>
             <tbody>
               @for (item of attentionCrs(); track item.cr.id) {
-                <tr>
+                <tr [class.slipped-row]="item.isSlipped">
                   <td>
                     <a class="proj-link" [routerLink]="['/crs', item.cr.id]">
                       <div class="code-row">
                         <span class="mini-bucket">{{ item.projectName }}</span>
                         <span class="proj-code">{{ item.cr.code }}</span>
+                        @if (item.isSlipped) {
+                          <span class="slipped-chip">Slipped</span>
+                        }
                       </div>
                       <span class="proj-name">{{ item.cr.name }}</span>
                     </a>

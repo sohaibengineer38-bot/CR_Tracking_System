@@ -89,6 +89,70 @@ public sealed class UsersController(
         return CreatedAtAction(nameof(GetAll), new { id = entity.Id }, AuthController.ToDto(entity));
     }
 
+    [HttpPut("{id}")]
+    public async Task<ActionResult<UserDto>> Update(string id, [FromBody] UpdateUserRequest request)
+    {
+        if (!AppRoles.IsValid(request.Role))
+        {
+            return BadRequest(new { message = $"Invalid role. Allowed roles: {string.Join(", ", AppRoles.All)}." });
+        }
+
+        var actorId = User.FindFirstValue(ClaimTypes.NameIdentifier);
+        if (actorId == id && request.Role != AppRoles.SuperAdmin)
+        {
+            return BadRequest(new { message = "You cannot remove your own SuperAdmin role." });
+        }
+        if (actorId == id && !request.IsActive)
+        {
+            return BadRequest(new { message = "You cannot disable your own account." });
+        }
+
+        var hasNewPassword = !string.IsNullOrWhiteSpace(request.NewPassword);
+        if (hasNewPassword && request.NewPassword!.Length < 6)
+        {
+            return BadRequest(new { message = "New password must be at least 6 characters." });
+        }
+
+        await using var conn = dbFactory.CreateConnection();
+        var user = await conn.QueryFirstOrDefaultAsync<UserEntity>(
+            "SELECT * FROM users WHERE id = @Id", new { Id = id });
+
+        if (user is null) return NotFound(new { message = "User not found." });
+
+        user.FullName = string.IsNullOrWhiteSpace(request.FullName) ? user.Username : request.FullName.Trim();
+        user.Role = request.Role;
+        user.IsActive = request.IsActive;
+        user.UpdatedAt = DateTime.UtcNow;
+
+        if (hasNewPassword)
+        {
+            user.PasswordHash = BCrypt.Net.BCrypt.HashPassword(request.NewPassword!);
+            await conn.ExecuteAsync(
+                """
+                UPDATE users
+                SET full_name = @FullName, role = @Role, is_active = @IsActive,
+                    password_hash = @PasswordHash, updated_at = @UpdatedAt
+                WHERE id = @Id
+                """,
+                user);
+        }
+        else
+        {
+            await conn.ExecuteAsync(
+                """
+                UPDATE users
+                SET full_name = @FullName, role = @Role, is_active = @IsActive, updated_at = @UpdatedAt
+                WHERE id = @Id
+                """,
+                user);
+        }
+
+        var summary = $"Saved user '{user.Username}' (Role: {user.Role}, Active: {user.IsActive}{(hasNewPassword ? ", Password Reset" : "")}).";
+        await auditService.LogAsync("User", user.Id, "UpdateUser", actorId, summary);
+
+        return Ok(AuthController.ToDto(user));
+    }
+
     [HttpPatch("{id}/role")]
     public async Task<ActionResult<UserDto>> UpdateRole(string id, [FromBody] UpdateUserRoleRequest request)
     {

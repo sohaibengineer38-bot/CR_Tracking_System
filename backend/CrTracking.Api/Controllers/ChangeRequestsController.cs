@@ -91,15 +91,14 @@ public sealed class ChangeRequestsController(
             return BadRequest(new { message = "Man-Days cannot be negative." });
         }
 
-        DateTime? kickOff = null;
-        if (!string.IsNullOrWhiteSpace(request.DevKickOffDate))
-        {
-            if (!DateTime.TryParse(request.DevKickOffDate, out var parsedDate))
-            {
-                return BadRequest(new { message = "Invalid Dev Kick-Off Date format (expected YYYY-MM-DD)." });
-            }
-            kickOff = parsedDate.Date;
-        }
+        if (!TryParseNullableDate(request.DevKickOffDate, out var kickOff))
+            return BadRequest(new { message = "Invalid Dev Kick-Off Date format (expected YYYY-MM-DD)." });
+
+        if (!TryParseNullableDate(request.UatDate, out var uatDate))
+            return BadRequest(new { message = "Invalid UAT Date format (expected YYYY-MM-DD)." });
+
+        if (!TryParseNullableDate(request.ProductionDate, out var prodDate))
+            return BadRequest(new { message = "Invalid Production Date format (expected YYYY-MM-DD)." });
 
         await using var conn = dbFactory.CreateConnection();
         var project = await conn.QueryFirstOrDefaultAsync<ProjectEntity>(
@@ -130,7 +129,9 @@ public sealed class ChangeRequestsController(
             DevelopmentStatus = string.IsNullOrWhiteSpace(request.DevelopmentStatus)
                 ? "Not Started"
                 : request.DevelopmentStatus.Trim(),
+            UatDate = uatDate,
             UatStatus = string.IsNullOrWhiteSpace(request.UatStatus) ? "Not Started" : request.UatStatus.Trim(),
+            ProductionDate = prodDate,
             Remarks = request.Remarks?.Trim() ?? string.Empty,
             CreatedByUserId = actorId,
             UpdatedByUserId = actorId,
@@ -142,10 +143,12 @@ public sealed class ChangeRequestsController(
             """
             INSERT INTO change_requests (
                 id, project_id, code, name, cr_status, man_days, sd_status, dev_kick_off_date,
-                development_status, uat_status, remarks, created_by_user_id, updated_by_user_id, created_at, updated_at
+                development_status, uat_date, uat_status, production_date, remarks,
+                created_by_user_id, updated_by_user_id, created_at, updated_at
             ) VALUES (
                 @Id, @ProjectId, @Code, @Name, @CrStatus, @ManDays, @SdStatus, @DevKickOffDate,
-                @DevelopmentStatus, @UatStatus, @Remarks, @CreatedByUserId, @UpdatedByUserId, @CreatedAt, @UpdatedAt
+                @DevelopmentStatus, @UatDate, @UatStatus, @ProductionDate, @Remarks,
+                @CreatedByUserId, @UpdatedByUserId, @CreatedAt, @UpdatedAt
             )
             """,
             entity);
@@ -167,7 +170,7 @@ public sealed class ChangeRequestsController(
             return Forbid();
         }
 
-        // Strict server-side enforcement: QA may ONLY update uatStatus and remarks
+        // Strict server-side enforcement: QA may ONLY update uatDate, uatStatus, and remarks
         if (role == AppRoles.QA)
         {
             var touchesRestrictedFields =
@@ -180,12 +183,14 @@ public sealed class ChangeRequestsController(
                 patch.SdStatus is not null ||
                 patch.DevKickOffDate is not null ||
                 patch.ClearDevKickOffDate ||
-                patch.DevelopmentStatus is not null;
+                patch.DevelopmentStatus is not null ||
+                patch.ProductionDate is not null ||
+                patch.ClearProductionDate;
 
             if (touchesRestrictedFields)
             {
                 return StatusCode(StatusCodes.Status403Forbidden,
-                    new { message = "QA role can only update UAT Status, Remarks, and Test Cases." });
+                    new { message = "QA role can only update UAT Date, UAT Status, Remarks, and Test Cases." });
             }
         }
 
@@ -202,9 +207,7 @@ public sealed class ChangeRequestsController(
                 var projExists = await conn.ExecuteScalarAsync<int>(
                     "SELECT COUNT(*) FROM projects WHERE id = @Id", new { Id = patch.ProjectId });
                 if (projExists == 0)
-                {
                     return BadRequest(new { message = "Target Project bucket does not exist." });
-                }
                 existing.ProjectId = patch.ProjectId;
             }
 
@@ -223,14 +226,10 @@ public sealed class ChangeRequestsController(
             }
 
             if (!string.IsNullOrWhiteSpace(patch.CrStatus))
-            {
                 existing.CrStatus = patch.CrStatus.Trim();
-            }
 
             if (patch.ClearManDays)
-            {
                 existing.ManDays = null;
-            }
             else if (patch.ManDays is not null)
             {
                 if (patch.ManDays < 0) return BadRequest(new { message = "Man-Days cannot be negative." });
@@ -238,45 +237,45 @@ public sealed class ChangeRequestsController(
             }
 
             if (!string.IsNullOrWhiteSpace(patch.SdStatus))
-            {
                 existing.SdStatus = patch.SdStatus.Trim();
-            }
 
             if (patch.ClearDevKickOffDate)
-            {
                 existing.DevKickOffDate = null;
-            }
             else if (patch.DevKickOffDate is not null)
             {
-                if (string.IsNullOrWhiteSpace(patch.DevKickOffDate))
-                {
-                    existing.DevKickOffDate = null;
-                }
-                else if (DateTime.TryParse(patch.DevKickOffDate, out var parsedDate))
-                {
-                    existing.DevKickOffDate = parsedDate.Date;
-                }
-                else
-                {
+                if (!TryParseNullableDate(patch.DevKickOffDate, out var parsedDate))
                     return BadRequest(new { message = "Invalid Dev Kick-Off Date." });
-                }
+                existing.DevKickOffDate = parsedDate;
             }
 
             if (!string.IsNullOrWhiteSpace(patch.DevelopmentStatus))
-            {
                 existing.DevelopmentStatus = patch.DevelopmentStatus.Trim();
+
+            if (patch.ClearProductionDate)
+                existing.ProductionDate = null;
+            else if (patch.ProductionDate is not null)
+            {
+                if (!TryParseNullableDate(patch.ProductionDate, out var parsedProd))
+                    return BadRequest(new { message = "Invalid Production Date." });
+                existing.ProductionDate = parsedProd;
             }
         }
 
-        if (!string.IsNullOrWhiteSpace(patch.UatStatus))
+        // Allowed for SuperAdmin, Admin, and QA
+        if (patch.ClearUatDate)
+            existing.UatDate = null;
+        else if (patch.UatDate is not null)
         {
-            existing.UatStatus = patch.UatStatus.Trim();
+            if (!TryParseNullableDate(patch.UatDate, out var parsedUat))
+                return BadRequest(new { message = "Invalid UAT Date." });
+            existing.UatDate = parsedUat;
         }
 
+        if (!string.IsNullOrWhiteSpace(patch.UatStatus))
+            existing.UatStatus = patch.UatStatus.Trim();
+
         if (patch.Remarks is not null)
-        {
             existing.Remarks = patch.Remarks.Trim();
-        }
 
         existing.UpdatedByUserId = actorId;
         existing.UpdatedAt = DateTime.UtcNow;
@@ -292,7 +291,9 @@ public sealed class ChangeRequestsController(
                 sd_status = @SdStatus,
                 dev_kick_off_date = @DevKickOffDate,
                 development_status = @DevelopmentStatus,
+                uat_date = @UatDate,
                 uat_status = @UatStatus,
+                production_date = @ProductionDate,
                 remarks = @Remarks,
                 updated_by_user_id = @UpdatedByUserId,
                 updated_at = @UpdatedAt
@@ -369,10 +370,26 @@ public sealed class ChangeRequestsController(
             cr.DevKickOffDate?.ToString("yyyy-MM-dd"),
             cr.DevelopmentStatus,
             ForCat(DocumentCategories.TestCases),
+            cr.UatDate?.ToString("yyyy-MM-dd"),
             cr.UatStatus,
+            cr.ProductionDate?.ToString("yyyy-MM-dd"),
+            ForCat(DocumentCategories.MopDocument),
             cr.Remarks,
+            ForCat(DocumentCategories.RemarksDocument),
             cr.CreatedAt.ToString("O"),
             cr.UpdatedAt.ToString("O"));
+    }
+
+    private static bool TryParseNullableDate(string? raw, out DateTime? result)
+    {
+        result = null;
+        if (string.IsNullOrWhiteSpace(raw)) return true;
+        if (DateTime.TryParse(raw, out var parsed))
+        {
+            result = parsed.Date;
+            return true;
+        }
+        return false;
     }
 
     private static async Task<string> GenerateNextCodeAsync(System.Data.IDbConnection conn, ProjectEntity project)

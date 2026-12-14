@@ -32,8 +32,10 @@ import {
   UAT_STATUS_OPTIONS,
   UatStatus,
   computeCrStats,
+  getSlipReason,
   isPendingSdSignOff,
   isPendingUat,
+  isTimelineSlipped,
 } from '../../core/models/project.model';
 import { ProjectStoreService } from '../../core/services/project-store.service';
 import { AuthService } from '../../core/services/auth.service';
@@ -100,7 +102,10 @@ export class ProjectTrackerComponent implements OnInit {
       'devKickOffDate',
       'developmentStatus',
       'testCases',
+      'uatDate',
       'uatStatus',
+      'productionDate',
+      'mopDocument',
       'remarks',
       'actions'
     );
@@ -118,6 +123,7 @@ export class ProjectTrackerComponent implements OnInit {
   protected readonly sdStatusFilter = signal<SdStatus | 'ALL' | 'PENDING_SIGNOFF'>('ALL');
   protected readonly uatStatusFilter = signal<UatStatus | 'ALL' | 'PENDING_UAT'>('ALL');
   protected readonly devStatusFilter = signal<DevelopmentStatus | 'ALL'>('ALL');
+  protected readonly slippedOnlyFilter = signal<boolean>(false);
   protected readonly sortState = signal<Sort>({ active: '', direction: '' });
 
   // Inline edit state
@@ -153,7 +159,8 @@ export class ProjectTrackerComponent implements OnInit {
       this.crStatusFilter() !== 'ALL' ||
       this.sdStatusFilter() !== 'ALL' ||
       this.uatStatusFilter() !== 'ALL' ||
-      this.devStatusFilter() !== 'ALL'
+      this.devStatusFilter() !== 'ALL' ||
+      this.slippedOnlyFilter()
   );
 
   protected readonly filteredCrs = computed<ChangeRequestRecord[]>(() => {
@@ -162,6 +169,7 @@ export class ProjectTrackerComponent implements OnInit {
     const sdFilter = this.sdStatusFilter();
     const uatFilter = this.uatStatusFilter();
     const devFilter = this.devStatusFilter();
+    const slippedOnly = this.slippedOnlyFilter();
     const sort = this.sortState();
 
     const filtered = this.tabCrs().filter((cr) => {
@@ -180,6 +188,7 @@ export class ProjectTrackerComponent implements OnInit {
       }
 
       if (devFilter !== 'ALL' && cr.developmentStatus !== devFilter) return false;
+      if (slippedOnly && !isTimelineSlipped(cr)) return false;
 
       if (query) {
         const allDocNames = [
@@ -188,6 +197,8 @@ export class ProjectTrackerComponent implements OnInit {
           ...cr.purchaseOrder,
           ...cr.sdDocument,
           ...cr.testCases,
+          ...cr.mopDocument,
+          ...cr.remarksDocument,
         ].map((d) => d.fileName);
 
         const haystack = [
@@ -228,8 +239,12 @@ export class ProjectTrackerComponent implements OnInit {
           return (a.devKickOffDate ?? '').localeCompare(b.devKickOffDate ?? '') * dir;
         case 'developmentStatus':
           return a.developmentStatus.localeCompare(b.developmentStatus) * dir;
+        case 'uatDate':
+          return (a.uatDate ?? '').localeCompare(b.uatDate ?? '') * dir;
         case 'uatStatus':
           return a.uatStatus.localeCompare(b.uatStatus) * dir;
+        case 'productionDate':
+          return (a.productionDate ?? '').localeCompare(b.productionDate ?? '') * dir;
         default:
           return 0;
       }
@@ -252,6 +267,7 @@ export class ProjectTrackerComponent implements OnInit {
       this.sdStatusFilter.set(preset.sdStatus ?? 'ALL');
       this.uatStatusFilter.set(preset.uatStatus ?? 'ALL');
       this.devStatusFilter.set(preset.developmentStatus ?? 'ALL');
+      this.slippedOnlyFilter.set(Boolean(preset.slippedOnly));
     }
   }
 
@@ -339,7 +355,17 @@ export class ProjectTrackerComponent implements OnInit {
     this.sdStatusFilter.set('ALL');
     this.uatStatusFilter.set('ALL');
     this.devStatusFilter.set('ALL');
+    this.slippedOnlyFilter.set(false);
   }
+
+  protected toggleQuickSlipped(): void {
+    const next = !this.slippedOnlyFilter();
+    this.clearFilters();
+    this.slippedOnlyFilter.set(next);
+  }
+
+  protected readonly isSlipped = isTimelineSlipped;
+  protected readonly slipReason = getSlipReason;
 
   protected toggleQuickCrStatus(status: CrStatus): void {
     const next = this.crStatusFilter() === status ? 'ALL' : status;
@@ -487,6 +513,37 @@ export class ProjectTrackerComponent implements OnInit {
       );
     } catch (err) {
       this.notifyError(err, 'Failed to update kick-off date');
+    }
+  }
+
+  protected async onUatDatePicked(cr: ChangeRequestRecord, date: Date | null): Promise<void> {
+    if (!this.auth.canEditUatAndRemarks()) return;
+    const formatted = date ? this.formatDateToIso(date) : null;
+    if (formatted === cr.uatDate) return;
+    try {
+      await this.store.updateCr(cr.id, { uatDate: formatted });
+      this.notify(formatted ? `${cr.code} UAT date updated` : `${cr.code} UAT date cleared`);
+    } catch (err) {
+      this.notifyError(err, 'Failed to update UAT date');
+    }
+  }
+
+  protected async onProductionDatePicked(
+    cr: ChangeRequestRecord,
+    date: Date | null
+  ): Promise<void> {
+    if (!this.auth.canEditCrAllFields()) return;
+    const formatted = date ? this.formatDateToIso(date) : null;
+    if (formatted === cr.productionDate) return;
+    try {
+      await this.store.updateCr(cr.id, { productionDate: formatted });
+      this.notify(
+        formatted
+          ? `${cr.code} production date updated`
+          : `${cr.code} production date cleared`
+      );
+    } catch (err) {
+      this.notifyError(err, 'Failed to update production date');
     }
   }
 
@@ -643,8 +700,12 @@ export class ProjectTrackerComponent implements OnInit {
           'Dev Kick-Off Date',
           'Development Status',
           'Test Cases',
+          'UAT Date',
           'UAT Status',
+          'Production Date',
+          'MOP Documents',
           'Remarks',
+          'Remarks Attachments',
         ]
       : [
           'Project',
@@ -657,8 +718,12 @@ export class ProjectTrackerComponent implements OnInit {
           'Dev Kick-Off Date',
           'Development Status',
           'Test Cases',
+          'UAT Date',
           'UAT Status',
+          'Production Date',
+          'MOP Documents',
           'Remarks',
+          'Remarks Attachments',
         ];
 
     const escape = (val: string | number | null | undefined) => {
@@ -686,8 +751,12 @@ export class ProjectTrackerComponent implements OnInit {
               cr.devKickOffDate ?? '',
               cr.developmentStatus,
               joinNames(cr.testCases),
+              cr.uatDate ?? '',
               cr.uatStatus,
+              cr.productionDate ?? '',
+              joinNames(cr.mopDocument),
               cr.remarks,
+              joinNames(cr.remarksDocument),
             ]
           : [
               this.store.getProjectName(cr.projectId),
@@ -700,8 +769,12 @@ export class ProjectTrackerComponent implements OnInit {
               cr.devKickOffDate ?? '',
               cr.developmentStatus,
               joinNames(cr.testCases),
+              cr.uatDate ?? '',
               cr.uatStatus,
+              cr.productionDate ?? '',
+              joinNames(cr.mopDocument),
               cr.remarks,
+              joinNames(cr.remarksDocument),
             ];
         return vals.map(escape).join(',');
       }),

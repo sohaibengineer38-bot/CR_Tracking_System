@@ -102,6 +102,10 @@
   grid-column: span 3;
 }
 
+.span-4 {
+  grid-column: span 4;
+}
+
 /* Document Slots */
 .docs-grid {
   display: grid;

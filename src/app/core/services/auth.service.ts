@@ -58,7 +58,10 @@ export class AuthService {
 
   canUploadCategory(category: DocumentCategory): boolean {
     if (this.canUploadAllDocuments()) return true;
-    return category === 'testCases' && this.canUploadTestCases();
+    return (
+      (category === 'testCases' || category === 'remarksDocument') &&
+      this.canUploadTestCases()
+    );
   }
 
   private initPromise: Promise<void> | null = null;

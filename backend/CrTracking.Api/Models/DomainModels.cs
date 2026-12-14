@@ -24,7 +24,7 @@ public static class AppRoles
     public static bool CanUploadAllDocuments(string? role) =>
         role is SuperAdmin or Admin;
 
-    public static bool CanUploadTestCases(string? role) =>
+    public static bool CanUploadQaDocuments(string? role) =>
         role is SuperAdmin or Admin or QA;
 
     public static bool CanDelete(string? role) =>
@@ -44,6 +44,8 @@ public static class DocumentCategories
     public const string PurchaseOrder = "purchaseOrder";
     public const string SdDocument = "sdDocument";
     public const string TestCases = "testCases";
+    public const string MopDocument = "mopDocument";
+    public const string RemarksDocument = "remarksDocument";
 
     public static readonly string[] All =
     [
@@ -51,7 +53,9 @@ public static class DocumentCategories
         ManDaysBreakdown,
         PurchaseOrder,
         SdDocument,
-        TestCases
+        TestCases,
+        MopDocument,
+        RemarksDocument
     ];
 
     public static bool IsValid(string? category) =>
@@ -59,6 +63,9 @@ public static class DocumentCategories
 
     public static bool IsRestrictedFinancial(string? category) =>
         category is ManDaysBreakdown or PurchaseOrder;
+
+    public static bool IsQaUploadable(string? category) =>
+        category is TestCases or RemarksDocument;
 }
 
 // --- Database Entities ---
@@ -98,7 +105,9 @@ public sealed class ChangeRequestEntity
     public string SdStatus { get; set; } = "Not Started";
     public DateTime? DevKickOffDate { get; set; }
     public string DevelopmentStatus { get; set; } = "Not Started";
+    public DateTime? UatDate { get; set; }
     public string UatStatus { get; set; } = "Not Started";
+    public DateTime? ProductionDate { get; set; }
     public string Remarks { get; set; } = string.Empty;
     public string? CreatedByUserId { get; set; }
     public string? UpdatedByUserId { get; set; }
@@ -142,6 +151,13 @@ public sealed record CreateUserRequest(
     string FullName,
     string Password,
     string Role
+);
+
+public sealed record UpdateUserRequest(
+    string FullName,
+    string Role,
+    bool IsActive,
+    string? NewPassword
 );
 
 public sealed record UpdateUserRoleRequest(string Role);
@@ -191,8 +207,12 @@ public sealed record ChangeRequestDto(
     string? DevKickOffDate,
     string DevelopmentStatus,
     List<DocumentAttachmentDto> TestCases,
+    string? UatDate,
     string UatStatus,
+    string? ProductionDate,
+    List<DocumentAttachmentDto> MopDocument,
     string Remarks,
+    List<DocumentAttachmentDto> RemarksDocument,
     string CreatedAt,
     string UpdatedAt
 );
@@ -207,7 +227,9 @@ public sealed class CreateCrRequest
     public string SdStatus { get; set; } = "Not Started";
     public string? DevKickOffDate { get; set; }
     public string DevelopmentStatus { get; set; } = "Not Started";
+    public string? UatDate { get; set; }
     public string UatStatus { get; set; } = "Not Started";
+    public string? ProductionDate { get; set; }
     public string? Remarks { get; set; }
 }
 
@@ -223,6 +245,10 @@ public sealed class PatchCrRequest
     public string? DevKickOffDate { get; set; }
     public bool ClearDevKickOffDate { get; set; }
     public string? DevelopmentStatus { get; set; }
+    public string? UatDate { get; set; }
+    public bool ClearUatDate { get; set; }
     public string? UatStatus { get; set; }
+    public string? ProductionDate { get; set; }
+    public bool ClearProductionDate { get; set; }
     public string? Remarks { get; set; }
 }

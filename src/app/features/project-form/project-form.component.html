@@ -128,7 +128,7 @@
                 matSuffix
                 type="button"
                 aria-label="Clear date"
-                (click)="clearKickOffDate()"
+                (click)="clearDateField('devKickOffDate')"
               >
                 <mat-icon>close</mat-icon>
               </button>
@@ -146,6 +146,24 @@
           </mat-form-field>
 
           <mat-form-field appearance="outline">
+            <mat-label>UAT Date (Target)</mat-label>
+            <input matInput [matDatepicker]="uatDatePicker" formControlName="uatDate" />
+            <mat-datepicker-toggle matIconSuffix [for]="uatDatePicker"></mat-datepicker-toggle>
+            @if (form.controls.uatDate.value) {
+              <button
+                mat-icon-button
+                matSuffix
+                type="button"
+                aria-label="Clear UAT date"
+                (click)="clearDateField('uatDate')"
+              >
+                <mat-icon>close</mat-icon>
+              </button>
+            }
+            <mat-datepicker #uatDatePicker></mat-datepicker>
+          </mat-form-field>
+
+          <mat-form-field appearance="outline">
             <mat-label>UAT Status</mat-label>
             <mat-select formControlName="uatStatus">
               @for (opt of uatStatusOptions; track opt) {
@@ -154,7 +172,25 @@
             </mat-select>
           </mat-form-field>
 
-          <mat-form-field appearance="outline" class="span-2">
+          <mat-form-field appearance="outline">
+            <mat-label>Production Date</mat-label>
+            <input matInput [matDatepicker]="prodDatePicker" formControlName="productionDate" />
+            <mat-datepicker-toggle matIconSuffix [for]="prodDatePicker"></mat-datepicker-toggle>
+            @if (form.controls.productionDate.value) {
+              <button
+                mat-icon-button
+                matSuffix
+                type="button"
+                aria-label="Clear Production date"
+                (click)="clearDateField('productionDate')"
+              >
+                <mat-icon>close</mat-icon>
+              </button>
+            }
+            <mat-datepicker #prodDatePicker></mat-datepicker>
+          </mat-form-field>
+
+          <mat-form-field appearance="outline" class="span-4">
             <mat-label>Remarks / Delivery Notes</mat-label>
             <textarea
               matInput

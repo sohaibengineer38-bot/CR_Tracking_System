@@ -39,20 +39,21 @@ import { AuthService } from '../../core/services/auth.service';
         <div>
           <h1>User &amp; Role Management</h1>
           <p class="subtitle">
-            Super Admin control center — create accounts, assign roles, reset passwords, or
-            disable users. Usernames are case-insensitive on login.
+            Super Admin control center — create accounts, edit roles, status, or passwords and click
+            <strong>Save Changes</strong> to apply. Usernames are case-insensitive on login.
           </p>
         </div>
-        <button mat-flat-button color="primary" (click)="showCreateForm.set(!showCreateForm())">
+        <button mat-flat-button color="primary" (click)="toggleCreateForm()">
           <mat-icon>{{ showCreateForm() ? 'close' : 'person_add' }}</mat-icon>
           {{ showCreateForm() ? 'Cancel' : 'Create User' }}
         </button>
       </div>
 
+      <!-- Create User Panel -->
       @if (showCreateForm()) {
         <form [formGroup]="createForm" (ngSubmit)="createUser()" class="panel create-panel">
           <h2>Create New User Account</h2>
-          <div class="create-grid">
+          <div class="form-grid-4">
             <mat-form-field appearance="outline">
               <mat-label>Username (no spaces)</mat-label>
               <input matInput formControlName="username" placeholder="e.g. john.doe" />
@@ -89,11 +90,11 @@ import { AuthService } from '../../core/services/auth.service';
             </mat-form-field>
           </div>
 
-          @if (createError()) {
-            <div class="inline-error">{{ createError() }}</div>
+          @if (formError()) {
+            <div class="inline-error">{{ formError() }}</div>
           }
 
-          <div class="create-actions">
+          <div class="form-actions">
             <button mat-stroked-button type="button" (click)="showCreateForm.set(false)">
               Cancel
             </button>
@@ -105,35 +106,84 @@ import { AuthService } from '../../core/services/auth.service';
         </form>
       }
 
-      @if (resetTarget(); as target) {
-        <form [formGroup]="resetForm" (ngSubmit)="submitResetPassword()" class="panel reset-panel">
-          <div class="reset-head">
+      <!-- Edit User Panel (Explicit Save Workflow) -->
+      @if (editingUser(); as target) {
+        <form [formGroup]="editForm" (ngSubmit)="saveUserChanges()" class="panel edit-panel">
+          <div class="edit-head">
             <div>
-              <h2>Reset Password for {{ target.username }}</h2>
-              <p>Set a new password (Super Admin only).</p>
+              <h2>
+                Edit User: <span class="username-chip">{{ target.username }}</span>
+              </h2>
+              <p>
+                Modify Full Name, Role, Account Status, or set a New Password, then click
+                <strong>Save Changes</strong> to apply.
+              </p>
             </div>
-            <button mat-icon-button type="button" (click)="resetTarget.set(null)">
+            <button mat-icon-button type="button" aria-label="Close editor" (click)="cancelEdit()">
               <mat-icon>close</mat-icon>
             </button>
           </div>
-          <div class="reset-row">
-            <mat-form-field appearance="outline" class="reset-field">
-              <mat-label>New Password</mat-label>
+
+          <div class="form-grid-4">
+            <mat-form-field appearance="outline">
+              <mat-label>Full Name</mat-label>
+              <input matInput formControlName="fullName" placeholder="e.g. John Doe" />
+            </mat-form-field>
+
+            <mat-form-field appearance="outline">
+              <mat-label>Role</mat-label>
+              <mat-select formControlName="role">
+                @for (r of roleOptions; track r) {
+                  <mat-option [value]="r">{{ roleLabels[r] }}</mat-option>
+                }
+              </mat-select>
+            </mat-form-field>
+
+            <mat-form-field appearance="outline">
+              <mat-label>Account Status</mat-label>
+              <mat-select formControlName="isActive">
+                <mat-option [value]="true">Active</mat-option>
+                <mat-option [value]="false">Disabled</mat-option>
+              </mat-select>
+            </mat-form-field>
+
+            <mat-form-field appearance="outline">
+              <mat-label>New Password (Optional)</mat-label>
               <input
                 matInput
-                type="password"
+                [type]="hideEditPassword() ? 'password' : 'text'"
                 formControlName="newPassword"
-                placeholder="Minimum 6 characters"
+                placeholder="Leave blank to keep current"
               />
+              <button
+                mat-icon-button
+                matSuffix
+                type="button"
+                (click)="hideEditPassword.set(!hideEditPassword())"
+              >
+                <mat-icon>{{ hideEditPassword() ? 'visibility_off' : 'visibility' }}</mat-icon>
+              </button>
+              @if (editForm.controls.newPassword.touched && editForm.controls.newPassword.invalid) {
+                <mat-error>Minimum 6 characters if changing password</mat-error>
+              }
             </mat-form-field>
+          </div>
+
+          @if (editError()) {
+            <div class="inline-error">{{ editError() }}</div>
+          }
+
+          <div class="form-actions">
+            <button mat-stroked-button type="button" (click)="cancelEdit()">Cancel</button>
             <button mat-flat-button color="primary" type="submit" [disabled]="saving()">
-              <mat-icon>vpn_key</mat-icon>
-              Save New Password
+              <mat-icon>save</mat-icon>
+              {{ saving() ? 'Saving...' : 'Save Changes' }}
             </button>
           </div>
         </form>
       }
 
+      <!-- Registered Users Table -->
       <div class="panel">
         <div class="panel-header">
           <h2>Registered Users ({{ users().length }})</h2>
@@ -149,7 +199,7 @@ import { AuthService } from '../../core/services/auth.service';
               <tr>
                 <th>Username</th>
                 <th>Full Name</th>
-                <th>Role</th>
+                <th>Assigned Role</th>
                 <th>Status</th>
                 <th>Created</th>
                 <th class="actions-col">Actions</th>
@@ -157,53 +207,37 @@ import { AuthService } from '../../core/services/auth.service';
             </thead>
             <tbody>
               @for (u of users(); track u.id) {
-                <tr [class.disabled-row]="!u.isActive">
+                <tr
+                  [class.disabled-row]="!u.isActive"
+                  [class.editing-row]="editingUser()?.id === u.id"
+                >
                   <td>
                     <span class="username-chip">{{ u.username }}</span>
                     @if (u.id === auth.currentUser()?.id) {
                       <span class="you-tag">You</span>
                     }
                   </td>
-                  <td>{{ u.fullName || '—' }}</td>
+                  <td><strong>{{ u.fullName || '—' }}</strong></td>
                   <td>
-                    <select
-                      class="role-select"
-                      [value]="u.role"
-                      [disabled]="u.id === auth.currentUser()?.id"
-                      (change)="changeRole(u, $any($event.target).value)"
-                    >
-                      @for (r of roleOptions; track r) {
-                        <option [value]="r">{{ roleLabels[r] }}</option>
-                      }
-                    </select>
+                    <span class="role-badge" [class]="'role-badge role-' + u.role.toLowerCase()">
+                      {{ roleLabels[u.role] || u.role }}
+                    </span>
                   </td>
                   <td>
-                    <span class="status-pill" [class.active]="u.isActive" [class.inactive]="!u.isActive">
+                    <span
+                      class="status-pill"
+                      [class.active]="u.isActive"
+                      [class.inactive]="!u.isActive"
+                    >
                       {{ u.isActive ? 'Active' : 'Disabled' }}
                     </span>
                   </td>
                   <td class="muted">{{ u.createdAt | date: 'dd MMM yyyy' }}</td>
                   <td class="actions-col">
-                    <button
-                      mat-stroked-button
-                      class="mini-btn"
-                      (click)="openResetPassword(u)"
-                    >
-                      <mat-icon>vpn_key</mat-icon>
-                      Reset Password
+                    <button mat-stroked-button class="mini-btn" (click)="startEditUser(u)">
+                      <mat-icon>edit</mat-icon>
+                      Edit / Reset Password
                     </button>
-
-                    @if (u.id !== auth.currentUser()?.id) {
-                      <button
-                        mat-stroked-button
-                        class="mini-btn"
-                        [class.danger-btn]="u.isActive"
-                        (click)="toggleActive(u)"
-                      >
-                        <mat-icon>{{ u.isActive ? 'block' : 'check_circle_outline' }}</mat-icon>
-                        {{ u.isActive ? 'Disable' : 'Enable' }}
-                      </button>
-                    }
                   </td>
                 </tr>
               }
@@ -221,7 +255,11 @@ import { AuthService } from '../../core/services/auth.service';
         <div class="roles-grid">
           @for (r of roleOptions; track r) {
             <div class="role-card">
-              <div class="role-card-title">{{ roleLabels[r] }}</div>
+              <div class="role-card-title">
+                <span class="role-badge" [class]="'role-badge role-' + r.toLowerCase()">
+                  {{ roleLabels[r] }}
+                </span>
+              </div>
               <p>{{ roleDescriptions[r] }}</p>
             </div>
           }
@@ -283,19 +321,44 @@ import { AuthService } from '../../core/services/auth.service';
       }
 
       .create-panel h2,
-      .reset-panel h2 {
+      .edit-panel h2 {
         margin: 0 0 12px;
         font-size: 14px;
         font-weight: 700;
+        display: flex;
+        align-items: center;
+        gap: 8px;
       }
 
-      .create-grid {
+      .edit-panel {
+        border-color: #93c5fd;
+        background: #f8fbff;
+      }
+
+      .edit-head {
+        display: flex;
+        align-items: flex-start;
+        justify-content: space-between;
+        gap: 12px;
+
+        h2 {
+          margin-bottom: 3px;
+        }
+
+        p {
+          margin: 0 0 14px;
+          font-size: 12px;
+          color: var(--text-muted);
+        }
+      }
+
+      .form-grid-4 {
         display: grid;
         grid-template-columns: repeat(4, minmax(0, 1fr));
         gap: 12px;
       }
 
-      .create-actions {
+      .form-actions {
         display: flex;
         justify-content: flex-end;
         gap: 8px;
@@ -310,33 +373,6 @@ import { AuthService } from '../../core/services/auth.service';
         color: #991b1b;
         font-size: 12px;
         margin-bottom: 8px;
-      }
-
-      .reset-panel {
-        border-color: #bfdbfe;
-        background: #f8fbff;
-      }
-
-      .reset-head {
-        display: flex;
-        align-items: flex-start;
-        justify-content: space-between;
-        p {
-          margin: 2px 0 10px;
-          font-size: 12px;
-          color: var(--text-muted);
-        }
-      }
-
-      .reset-row {
-        display: flex;
-        align-items: center;
-        gap: 12px;
-        flex-wrap: wrap;
-      }
-
-      .reset-field {
-        width: 280px;
       }
 
       .table-wrap {
@@ -366,6 +402,10 @@ import { AuthService } from '../../core/services/auth.service';
         tr.disabled-row td {
           opacity: 0.65;
         }
+
+        tr.editing-row td {
+          background: #eff6ff;
+        }
       }
 
       .username-chip {
@@ -388,16 +428,35 @@ import { AuthService } from '../../core/services/auth.service';
         border-radius: 3px;
       }
 
-      .role-select {
-        height: 28px;
-        padding: 0 8px;
-        border: 1px solid var(--border-strong);
+      .role-badge {
+        display: inline-flex;
+        align-items: center;
+        font-size: 11.5px;
+        font-weight: 700;
+        padding: 3px 9px;
         border-radius: 4px;
-        background: #ffffff;
-        font: inherit;
-        font-size: 12px;
-        font-weight: 500;
-        color: var(--text-primary);
+        border: 1px solid transparent;
+
+        &.role-superadmin {
+          background: #dcfce7;
+          color: #166534;
+          border-color: #bbf7d0;
+        }
+        &.role-admin {
+          background: #dbeafe;
+          color: #1e40af;
+          border-color: #bfdbfe;
+        }
+        &.role-qa {
+          background: #fef3c7;
+          color: #92400e;
+          border-color: #fde68a;
+        }
+        &.role-team {
+          background: #f1f5f9;
+          color: #334155;
+          border-color: #cbd5e1;
+        }
       }
 
       .status-pill {
@@ -426,12 +485,6 @@ import { AuthService } from '../../core/services/auth.service';
         height: 28px !important;
         font-size: 11.5px !important;
         padding: 0 10px !important;
-        margin-left: 6px;
-      }
-
-      .danger-btn {
-        color: var(--danger) !important;
-        border-color: #fecaca !important;
       }
 
       .muted {
@@ -452,10 +505,7 @@ import { AuthService } from '../../core/services/auth.service';
         background: #f8fafc;
 
         .role-card-title {
-          font-size: 12.5px;
-          font-weight: 700;
-          color: var(--text-primary);
-          margin-bottom: 4px;
+          margin-bottom: 6px;
         }
 
         p {
@@ -467,7 +517,7 @@ import { AuthService } from '../../core/services/auth.service';
       }
 
       @media (max-width: 900px) {
-        .create-grid,
+        .form-grid-4,
         .roles-grid {
           grid-template-columns: repeat(2, minmax(0, 1fr));
         }
@@ -487,9 +537,11 @@ export class UsersManagementComponent implements OnInit {
 
   protected readonly users = signal<UserProfile[]>([]);
   protected readonly showCreateForm = signal<boolean>(false);
-  protected readonly resetTarget = signal<UserProfile | null>(null);
+  protected readonly editingUser = signal<UserProfile | null>(null);
+  protected readonly hideEditPassword = signal<boolean>(true);
   protected readonly saving = signal<boolean>(false);
-  protected readonly createError = signal<string | null>(null);
+  protected readonly formError = signal<string | null>(null);
+  protected readonly editError = signal<string | null>(null);
 
   protected readonly createForm = this.fb.group({
     username: ['', [Validators.required, Validators.minLength(3), Validators.maxLength(80)]],
@@ -498,12 +550,21 @@ export class UsersManagementComponent implements OnInit {
     password: ['', [Validators.required, Validators.minLength(6)]],
   });
 
-  protected readonly resetForm = this.fb.group({
-    newPassword: ['', [Validators.required, Validators.minLength(6)]],
+  protected readonly editForm = this.fb.group({
+    fullName: ['', [Validators.maxLength(120)]],
+    role: ['Team' as AppRole, [Validators.required]],
+    isActive: [true, [Validators.required]],
+    newPassword: ['', [Validators.minLength(6)]],
   });
 
   ngOnInit(): void {
     this.loadUsers();
+  }
+
+  protected toggleCreateForm(): void {
+    this.editingUser.set(null);
+    this.formError.set(null);
+    this.showCreateForm.set(!this.showCreateForm());
   }
 
   protected async loadUsers(): Promise<void> {
@@ -522,7 +583,7 @@ export class UsersManagementComponent implements OnInit {
     }
 
     this.saving.set(true);
-    this.createError.set(null);
+    this.formError.set(null);
     try {
       const raw = this.createForm.getRawValue();
       const created = await firstValueFrom(
@@ -539,69 +600,72 @@ export class UsersManagementComponent implements OnInit {
       this.notify(`User '${created.username}' created (${APP_ROLE_LABELS[created.role]})`);
     } catch (err) {
       if (err instanceof HttpErrorResponse) {
-        this.createError.set(err.error?.message || 'Could not create user.');
+        this.formError.set(err.error?.message || 'Could not create user.');
       }
     } finally {
       this.saving.set(false);
     }
   }
 
-  protected async changeRole(user: UserProfile, role: AppRole): Promise<void> {
-    if (user.role === role) return;
-    try {
-      const updated = await firstValueFrom(
-        this.http.patch<UserProfile>(`/api/users/${user.id}/role`, { role })
-      );
-      this.users.update((list) => list.map((u) => (u.id === user.id ? updated : u)));
-      this.notify(`Role for ${user.username} set to ${APP_ROLE_LABELS[role]}`);
-    } catch (err) {
-      const msg = err instanceof HttpErrorResponse ? err.error?.message : null;
-      this.notify(msg || 'Failed to update role');
-      await this.loadUsers();
+  protected startEditUser(user: UserProfile): void {
+    this.showCreateForm.set(false);
+    this.editError.set(null);
+    this.hideEditPassword.set(true);
+    this.editingUser.set(user);
+
+    this.editForm.reset({
+      fullName: user.fullName,
+      role: user.role,
+      isActive: user.isActive,
+      newPassword: '',
+    });
+
+    const isSelf = user.id === this.auth.currentUser()?.id;
+    if (isSelf) {
+      this.editForm.controls.role.disable();
+      this.editForm.controls.isActive.disable();
+    } else {
+      this.editForm.controls.role.enable();
+      this.editForm.controls.isActive.enable();
     }
   }
 
-  protected async toggleActive(user: UserProfile): Promise<void> {
-    try {
-      const updated = await firstValueFrom(
-        this.http.patch<UserProfile>(`/api/users/${user.id}/status`, {
-          isActive: !user.isActive,
-        })
-      );
-      this.users.update((list) => list.map((u) => (u.id === user.id ? updated : u)));
-      this.notify(
-        updated.isActive ? `Enabled ${user.username}` : `Disabled ${user.username}`
-      );
-    } catch (err) {
-      const msg = err instanceof HttpErrorResponse ? err.error?.message : null;
-      this.notify(msg || 'Failed to update user status');
-    }
+  protected cancelEdit(): void {
+    this.editingUser.set(null);
+    this.editError.set(null);
   }
 
-  protected openResetPassword(user: UserProfile): void {
-    this.resetTarget.set(user);
-    this.resetForm.reset({ newPassword: '' });
-  }
+  protected async saveUserChanges(): Promise<void> {
+    const target = this.editingUser();
+    if (!target) return;
 
-  protected async submitResetPassword(): Promise<void> {
-    const target = this.resetTarget();
-    if (!target || this.resetForm.invalid) {
-      this.resetForm.markAllAsTouched();
+    const raw = this.editForm.getRawValue();
+    const pwd = (raw.newPassword ?? '').trim();
+    if (pwd.length > 0 && pwd.length < 6) {
+      this.editForm.controls.newPassword.markAsTouched();
+      this.editError.set('New password must be at least 6 characters.');
       return;
     }
 
     this.saving.set(true);
+    this.editError.set(null);
     try {
-      await firstValueFrom(
-        this.http.post(`/api/users/${target.id}/reset-password`, {
-          newPassword: this.resetForm.value.newPassword,
+      const updated = await firstValueFrom(
+        this.http.put<UserProfile>(`/api/users/${target.id}`, {
+          fullName: (raw.fullName ?? '').trim(),
+          role: raw.role,
+          isActive: raw.isActive,
+          newPassword: pwd.length > 0 ? pwd : null,
         })
       );
-      this.resetTarget.set(null);
-      this.notify(`Password updated for ${target.username}`);
+
+      this.users.update((list) => list.map((u) => (u.id === target.id ? updated : u)));
+      this.editingUser.set(null);
+      this.notify(`Saved changes for '${updated.username}' (${APP_ROLE_LABELS[updated.role]})`);
     } catch (err) {
-      const msg = err instanceof HttpErrorResponse ? err.error?.message : null;
-      this.notify(msg || 'Failed to reset password');
+      if (err instanceof HttpErrorResponse) {
+        this.editError.set(err.error?.message || 'Failed to save user changes.');
+      }
     } finally {
       this.saving.set(false);
     }

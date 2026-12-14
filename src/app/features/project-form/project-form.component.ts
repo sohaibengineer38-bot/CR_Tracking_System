@@ -106,6 +106,8 @@ export class ProjectFormComponent implements OnInit {
     purchaseOrder: { existing: [], stagedFiles: [], removedIds: [] },
     sdDocument: { existing: [], stagedFiles: [], removedIds: [] },
     testCases: { existing: [], stagedFiles: [], removedIds: [] },
+    mopDocument: { existing: [], stagedFiles: [], removedIds: [] },
+    remarksDocument: { existing: [], stagedFiles: [], removedIds: [] },
   });
 
   protected readonly form = this.fb.group({
@@ -117,7 +119,9 @@ export class ProjectFormComponent implements OnInit {
     sdStatus: ['Not Started' as SdStatus, Validators.required],
     devKickOffDate: [null as Date | null],
     developmentStatus: ['Not Started' as DevelopmentStatus, Validators.required],
+    uatDate: [null as Date | null],
     uatStatus: ['Not Started' as UatStatus, Validators.required],
+    productionDate: [null as Date | null],
     remarks: ['', [Validators.maxLength(2000)]],
   });
 
@@ -151,7 +155,9 @@ export class ProjectFormComponent implements OnInit {
         sdStatus: record.sdStatus,
         devKickOffDate: this.parseIsoDate(record.devKickOffDate),
         developmentStatus: record.developmentStatus,
+        uatDate: this.parseIsoDate(record.uatDate),
         uatStatus: record.uatStatus,
+        productionDate: this.parseIsoDate(record.productionDate),
         remarks: record.remarks,
       });
 
@@ -165,6 +171,12 @@ export class ProjectFormComponent implements OnInit {
         purchaseOrder: { existing: [...record.purchaseOrder], stagedFiles: [], removedIds: [] },
         sdDocument: { existing: [...record.sdDocument], stagedFiles: [], removedIds: [] },
         testCases: { existing: [...record.testCases], stagedFiles: [], removedIds: [] },
+        mopDocument: { existing: [...record.mopDocument], stagedFiles: [], removedIds: [] },
+        remarksDocument: {
+          existing: [...record.remarksDocument],
+          stagedFiles: [],
+          removedIds: [],
+        },
       });
     } else {
       const queryProjectId = this.route.snapshot.queryParamMap.get('projectId');
@@ -355,8 +367,8 @@ export class ProjectFormComponent implements OnInit {
     }
   }
 
-  protected clearKickOffDate(): void {
-    this.form.patchValue({ devKickOffDate: null });
+  protected clearDateField(field: 'devKickOffDate' | 'uatDate' | 'productionDate'): void {
+    this.form.patchValue({ [field]: null });
   }
 
   protected async onSubmit(): Promise<void> {
@@ -380,7 +392,9 @@ export class ProjectFormComponent implements OnInit {
         sdStatus: raw.sdStatus ?? 'Not Started',
         devKickOffDate: raw.devKickOffDate ? this.formatDateToIso(raw.devKickOffDate) : null,
         developmentStatus: raw.developmentStatus ?? 'Not Started',
+        uatDate: raw.uatDate ? this.formatDateToIso(raw.uatDate) : null,
         uatStatus: raw.uatStatus ?? 'Not Started',
+        productionDate: raw.productionDate ? this.formatDateToIso(raw.productionDate) : null,
         remarks: raw.remarks ?? '',
       };
 

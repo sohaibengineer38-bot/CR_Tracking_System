@@ -99,8 +99,20 @@
             <app-status-badge [status]="c.developmentStatus" />
           </div>
           <div class="info-item">
+            <span class="info-label">UAT Target Date</span>
+            <span class="info-value">
+              {{ c.uatDate ? (c.uatDate | date: 'dd MMM yyyy') : 'Not Set' }}
+            </span>
+          </div>
+          <div class="info-item">
             <span class="info-label">UAT Status</span>
             <app-status-badge [status]="c.uatStatus" />
+          </div>
+          <div class="info-item">
+            <span class="info-label">Production Date</span>
+            <span class="info-value">
+              {{ c.productionDate ? (c.productionDate | date: 'dd MMM yyyy') : 'Not Set' }}
+            </span>
           </div>
         </div>
 
